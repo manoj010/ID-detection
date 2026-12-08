@@ -1,0 +1,117 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+class Check(Base):
+    """One document a customer (or the admin UI) sent for verification."""
+
+    __tablename__ = "checks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    external_ref: Mapped[str | None] = mapped_column(String(191), index=True)
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    doc_type_hint: Mapped[str | None] = mapped_column(String(64))
+
+    image_path: Mapped[str] = mapped_column(String(512))
+    image_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    image_mime: Mapped[str] = mapped_column(String(32))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+
+    verdict: Mapped[str] = mapped_column(String(32), index=True)
+    flagged: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    flag_reasons: Mapped[list] = mapped_column(JSON, default=list)
+    notes: Mapped[list] = mapped_column(JSON, default=list)
+    docshield: Mapped[dict | None] = mapped_column(JSON)
+    docshield_error: Mapped[str | None] = mapped_column(Text)
+    docuguard: Mapped[dict | None] = mapped_column(JSON)
+    docuguard_error: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+
+    review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    review_label: Mapped[str | None] = mapped_column(String(8))
+    review_doc_type: Mapped[str | None] = mapped_column(String(64))
+    review_fraud_type: Mapped[str | None] = mapped_column(String(64))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(String(191))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class TrainingSample(Base):
+    """A labelled image for training. Comes from a staff review or an admin upload."""
+
+    __tablename__ = "training_samples"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    doc_type: Mapped[str] = mapped_column(String(64))
+    doc_slug: Mapped[str] = mapped_column(String(64), index=True)
+    label: Mapped[str] = mapped_column(String(8), index=True)
+    fraud_type: Mapped[str | None] = mapped_column(String(64))
+    image_path: Mapped[str] = mapped_column(String(512))
+    image_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(16), index=True)
+    check_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("checks.id", ondelete="SET NULL"), unique=True
+    )
+    created_by: Mapped[str | None] = mapped_column(String(191))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TrainingRun(Base):
+    __tablename__ = "training_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    status: Mapped[str] = mapped_column(String(16), default="running", index=True)
+    stage: Mapped[str] = mapped_column(String(16))
+    doc_type: Mapped[str | None] = mapped_column(String(64))
+    arch: Mapped[str] = mapped_column(String(16))
+    epochs: Mapped[int] = mapped_column(Integer)
+    batch_size: Mapped[int] = mapped_column(Integer)
+    learning_rate: Mapped[float] = mapped_column(Float)
+    device: Mapped[str] = mapped_column(String(16))
+    tasks_total: Mapped[int] = mapped_column(Integer, default=0)
+    tasks_completed: Mapped[int] = mapped_column(Integer, default=0)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    current_task: Mapped[str | None] = mapped_column(String(191))
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_by: Mapped[str | None] = mapped_column(String(191))
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class TrainedModel(Base):
+    """One version of a trained model. At most one is active per (stage, doc_slug)."""
+
+    __tablename__ = "trained_models"
+    __table_args__ = (Index("ix_trained_models_slot", "stage", "doc_slug", "active"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    stage: Mapped[str] = mapped_column(String(16))
+    doc_slug: Mapped[str | None] = mapped_column(String(64))
+    doc_type: Mapped[str | None] = mapped_column(String(64))
+    arch: Mapped[str] = mapped_column(String(16))
+    path: Mapped[str] = mapped_column(String(512))
+    label_map: Mapped[dict] = mapped_column(JSON)
+    val_acc: Mapped[float] = mapped_column(Float)
+    num_samples: Mapped[int] = mapped_column(Integer)
+    run_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("training_runs.id", ondelete="SET NULL"))
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

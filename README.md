@@ -1,0 +1,63 @@
+# ID Verify
+
+An API that checks identity documents (citizenship, national ID, passport,
+driving licence…) with two engines in turn:
+
+1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible server (LM Studio).
+2. **DocuGuard**: a ViT pipeline (document type → real/fake → fraud type), copied from `final-project`.
+
+A document either engine finds fake, or one an engine could not check, is
+**flagged for staff review**. Nothing is blocked automatically. Staff decisions
+and admin uploads become training data, and an admin starts training from the UI.
+
+The design, API and tables are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+
+## Run locally (Windows)
+
+Needs Python 3.11 (`uv` installs it), a MySQL server (Laragon on 3306 works) and
+the DocuGuard `.pth` files.
+
+```
+copy .env.example .env      # then set the keys, DOCSHIELD_* and BUILTIN_MODELS_DIR
+start.bat                   # creates .venv, installs, serves http://127.0.0.1:8100/ui/
+```
+
+or by hand:
+
+```
+uv venv --python 3.11 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+.venv\Scripts\python.exe -m uvicorn app.main:app --port 8100
+```
+
+The `id_verify` database and its tables are created on first start.
+
+## Run with Docker
+
+```
+docker compose up --build   # MySQL on host port 3309, API on 8100
+```
+
+Set `BUILTIN_MODELS_HOST_DIR` if the `.pth` files are not in `../final-project/models/final_models`.
+
+## Use the API
+
+```
+curl -H "X-API-Key: <CLIENT_API_KEY>" \
+     -F image=@citizenship-front.jpg -F doc_type=citizenship -F external_ref=kyc-812 \
+     http://127.0.0.1:8100/v1/checks
+```
+
+The response has `verdict` (`likely_real` / `suspected_fake` / `inconclusive`),
+`flagged`, `flag_reasons`, and the full output of both engines. Interactive API
+docs: http://127.0.0.1:8100/docs.
+
+## Tests
+
+```
+.venv\Scripts\python.exe -m pytest -q
+```
+
+The tests use SQLite in memory and fake engines. One smoke test runs the real
+DocuGuard models when they are found (`REAL_MODELS_DIR`, default
+`D:/intopros/final-project/models/final_models`).

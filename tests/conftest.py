@@ -1,0 +1,92 @@
+import io
+import os
+import tempfile
+from pathlib import Path
+
+import pytest
+
+_TMP = Path(tempfile.mkdtemp(prefix="idverify-test-"))
+os.environ.update({
+    "DATABASE_URL": "sqlite://",
+    "CLIENT_API_KEY": "client-key",
+    "ADMIN_API_KEY": "admin-key",
+    "STORAGE_DIR": str(_TMP / "storage"),
+    "BUILTIN_MODELS_DIR": str(_TMP / "no-models"),
+    "DOCSHIELD_BASE_URL": "http://docshield.test",
+})
+
+from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from app import db as db_module  # noqa: E402
+from app.config import get_settings  # noqa: E402
+from app.engines import Engines, set_engines  # noqa: E402
+
+CLIENT = {"X-API-Key": "client-key"}
+ADMIN = {"X-API-Key": "admin-key"}
+
+
+class FakeDocShield:
+    configured = True
+
+    def __init__(self):
+        self.result = {"verdict": "real", "confidence": 90, "summary": "ok", "real_indicators": ["clean"],
+                       "fake_indicators": [], "regions": []}
+        self.error = None
+
+    def ping(self):
+        return True
+
+    def analyze(self, content, mime, img):
+        if self.error:
+            raise RuntimeError(self.error)
+        return dict(self.result)
+
+
+class FakeDocuGuard:
+    def __init__(self):
+        self.verdict = "real"
+        self.calls = []
+
+    def run(self, image, hint, lookup):
+        self.calls.append((hint, lookup("binary", hint)))
+        slug = hint or "id_card"
+        return {"doc_type": {"predicted": "ID Card", "confidence": 0.9, "model": "builtin:vit"},
+                "judged_as": slug, "fallback": slug == "citizenship",
+                "binary": {"predicted": self.verdict.title(), "confidence": 0.8, "model": "builtin:vit:id_card"},
+                "fraud_type": None, "verdict": self.verdict}
+
+    def clear_cache(self):
+        pass
+
+    def status(self):
+        return {"builtin_dir": "x", "builtin_found": [], "device": "cpu"}
+
+
+@pytest.fixture
+def engines():
+    e = Engines(FakeDocShield(), FakeDocuGuard())
+    set_engines(e)
+    yield e
+    set_engines(None)
+
+
+@pytest.fixture
+def client(engines):
+    get_settings.cache_clear()
+    db_module._engine = None
+    db_module._SessionLocal = None
+    from app.main import app
+    with TestClient(app) as c:
+        yield c
+    db_module.Base.metadata.drop_all(db_module._engine)
+
+
+def png(color=(200, 30, 30), size=(64, 40)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def upload_check(client, color=(200, 30, 30), **form):
+    return client.post("/v1/checks", headers=CLIENT, files={"image": ("id.png", png(color), "image/png")}, data=form)

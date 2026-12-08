@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ID Verify</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>ID Verify</h1>
+    <nav>
+      <button data-tab="check" class="active">Check</button>
+      <button data-tab="review">Review</button>
+      <button data-tab="training">Training</button>
+      <button data-tab="models">Models</button>
+    </nav>
+    <div class="status" id="health">…</div>
+    <button class="link" id="change-key">Admin key</button>
+  </header>
+
+  <dialog id="key-dialog">
+    <form method="dialog" id="key-form">
+      <h2>Admin key</h2>
+      <p>Enter the <code>ADMIN_API_KEY</code> from the server's <code>.env</code>. It is kept in this browser only.</p>
+      <input type="password" id="key-input" required autocomplete="off" />
+      <menu><button type="submit">Save</button></menu>
+    </form>
+  </dialog>
+
+  <main>
+    <!-- CHECK -->
+    <section id="tab-check" class="tab active">
+      <form id="check-form" class="card row-form">
+        <label>Document image <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required /></label>
+        <label>Document type <select name="doc_type" class="doc-types"><option value="">Detect automatically</option></select></label>
+        <label>External ref <input name="external_ref" placeholder="optional, e.g. KYC id" /></label>
+        <button type="submit">Run check</button>
+      </form>
+      <div id="check-result"></div>
+    </section>
+
+    <!-- REVIEW -->
+    <section id="tab-review" class="tab">
+      <div class="card row-form">
+        <label>Show <select id="review-filter">
+          <option value="pending">Waiting for review</option>
+          <option value="flagged">Flagged only</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="all">All</option>
+        </select></label>
+        <label>Reviewer name <input id="reviewer-name" placeholder="shown on the decision" /></label>
+        <button id="review-refresh" type="button">Refresh</button>
+      </div>
+      <div class="split">
+        <ul id="review-list" class="list"></ul>
+        <div id="review-detail"><p class="muted">Pick a check on the left.</p></div>
+      </div>
+    </section>
+
+    <!-- TRAINING -->
+    <section id="tab-training" class="tab">
+      <div class="grid2">
+        <div class="card">
+          <h2>Dataset</h2>
+          <div id="dataset-summary"></div>
+        </div>
+        <form id="upload-form" class="card">
+          <h2>Add labelled samples</h2>
+          <label>Images <input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple required /></label>
+          <label>Document type <select name="doc_type" class="doc-types" required></select></label>
+          <label>Label <select name="label"><option value="real">Real</option><option value="fake">Fake</option></select></label>
+          <label>Fraud type (fake only) <input name="fraud_type" placeholder="e.g. photo_replacement" /></label>
+          <button type="submit">Upload</button>
+          <p id="upload-msg" class="muted"></p>
+        </form>
+      </div>
+      <form id="run-form" class="card row-form">
+        <label>Stage <select name="stage">
+          <option value="binary">Real vs fake</option>
+          <option value="fraud_type">Fraud type</option>
+          <option value="doc_type">Document type</option>
+          <option value="all">All stages</option>
+        </select></label>
+        <label>Document type <select name="doc_type" class="doc-types"><option value="">All types</option></select></label>
+        <label>Epochs <input type="number" name="epochs" value="5" min="1" max="50" /></label>
+        <label>Batch <input type="number" name="batch_size" value="8" min="1" max="64" /></label>
+        <label>Learning rate <input name="learning_rate" value="0.0001" /></label>
+        <button type="submit">Start training</button>
+      </form>
+      <div id="runs"></div>
+      <h2>Samples</h2>
+      <div id="samples" class="thumbs"></div>
+    </section>
+
+    <!-- MODELS -->
+    <section id="tab-models" class="tab">
+      <div id="models"></div>
+    </section>
+  </main>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

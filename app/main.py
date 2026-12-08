@@ -1,0 +1,65 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from app.config import ROOT, get_settings
+from app.db import init_engine, session_factory
+from app.engines import get_engines
+from app.routes import checks, models, training
+from app.services.checks import DOC_TYPES
+from app.services.training import fail_interrupted_runs
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("id-verify")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    s = get_settings()
+    if not s.admin_api_key:
+        log.warning("ADMIN_API_KEY is empty: admin routes and the UI are locked until it is set.")
+    init_engine()
+    for d in (s.uploads_dir, s.samples_dir, s.trained_models_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    with session_factory()() as db:
+        fail_interrupted_runs(db)
+    yield
+
+
+app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
+              description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline).")
+app.include_router(checks.router)
+app.include_router(training.router)
+app.include_router(models.router)
+app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/ui/")
+
+
+@app.get("/health", tags=["health"])
+def health():
+    s = get_settings()
+    db_ok = True
+    try:
+        with session_factory()() as db:
+            db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+    engines = get_engines()
+    builtin = engines.docuguard.status()
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "database": db_ok,
+        "docshield": {"enabled": s.docshield_enabled, "configured": engines.docshield.configured,
+                      "reachable": engines.docshield.ping(), "model": s.docshield_model},
+        "docuguard": {"enabled": s.docuguard_enabled, "builtin_models": len(builtin["builtin_found"]),
+                      "device": builtin["device"]},
+        "doc_types": DOC_TYPES,
+    }

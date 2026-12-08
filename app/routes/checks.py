@@ -1,0 +1,116 @@
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import storage
+from app.auth import require_admin, require_client
+from app.config import get_settings
+from app.db import get_db
+from app.models import Check, TrainingSample
+from app.services import checks as svc
+
+router = APIRouter(prefix="/v1/checks", tags=["checks"])
+
+
+def read_upload(upload: UploadFile) -> bytes:
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    content = upload.file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, f"The file is larger than {get_settings().max_upload_mb} MB.")
+    return content
+
+
+def _get(db: Session, check_id: str) -> Check:
+    check = db.get(Check, check_id)
+    if not check:
+        raise HTTPException(404, "Check not found")
+    return check
+
+
+def _sample_id(db: Session, check_id: str) -> str | None:
+    return db.scalar(select(TrainingSample.id).where(TrainingSample.check_id == check_id))
+
+
+@router.post("", status_code=201)
+def create_check(
+    image: UploadFile = File(...),
+    doc_type: Optional[str] = Form(None, description="citizenship, national_id, passport, drivers_license, id_card, other"),
+    external_ref: Optional[str] = Form(None, description="Your own reference, e.g. a KYC submission id"),
+    source: Literal["api", "ui"] = Form("api"),
+    db: Session = Depends(get_db),
+    who: str = Depends(require_client),
+):
+    content = read_upload(image)
+    try:
+        check = svc.run_check(db, content=content, doc_type=doc_type, external_ref=external_ref, source=source)
+    except storage.InvalidImage as exc:
+        raise HTTPException(422, str(exc))
+    return svc.serialize(check)
+
+
+@router.get("")
+def list_checks(
+    flagged: Optional[bool] = None,
+    review_status: Optional[Literal["pending", "reviewed"]] = None,
+    doc_type: Optional[str] = None,
+    external_ref: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    _: str = Depends(require_admin),
+):
+    q = select(Check)
+    if flagged is not None:
+        q = q.where(Check.flagged.is_(flagged))
+    if review_status:
+        q = q.where(Check.review_status == review_status)
+    if doc_type:
+        q = q.where(Check.doc_type_hint == svc.normalize_doc_type(doc_type))
+    if external_ref:
+        q = q.where(Check.external_ref == external_ref)
+    total = db.scalar(select(func.count()).select_from(q.subquery()))
+    rows = db.scalars(
+        q.order_by(Check.review_status.asc(), Check.flagged.desc(), Check.created_at.desc())
+        .limit(limit).offset(offset)
+    ).all()
+    samples = dict(db.execute(
+        select(TrainingSample.check_id, TrainingSample.id).where(TrainingSample.check_id.in_([c.id for c in rows]))
+    ).all()) if rows else {}
+    return {"total": total, "items": [svc.serialize(c, samples.get(c.id)) for c in rows]}
+
+
+@router.get("/{check_id}")
+def get_check(check_id: str, db: Session = Depends(get_db), _: str = Depends(require_client)):
+    return svc.serialize(_get(db, check_id), _sample_id(db, check_id))
+
+
+@router.get("/{check_id}/image")
+def get_check_image(check_id: str, db: Session = Depends(get_db), _: str = Depends(require_client)):
+    check = _get(db, check_id)
+    path = storage.absolute(check.image_path)
+    if not path.exists():
+        raise HTTPException(404, "Image file is missing")
+    return FileResponse(path, media_type=check.image_mime)
+
+
+class ReviewIn(BaseModel):
+    label: Literal["real", "fake"]
+    doc_type: str = Field(min_length=1, max_length=64)
+    fraud_type: Optional[str] = Field(None, max_length=64)
+    note: Optional[str] = Field(None, max_length=2000)
+    reviewer: Optional[str] = Field(None, max_length=191, description="Name of the staff member")
+
+
+@router.post("/{check_id}/review")
+def review_check(check_id: str, body: ReviewIn, db: Session = Depends(get_db), _: str = Depends(require_admin)):
+    check = _get(db, check_id)
+    try:
+        sample = svc.review(db, check, label=body.label, doc_type=body.doc_type, fraud_type=body.fraud_type,
+                            note=body.note, by=(body.reviewer or "admin").strip() or "admin")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return svc.serialize(check, sample.id)

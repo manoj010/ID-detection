@@ -1,0 +1,223 @@
+// ID Verify admin UI. Talks to the API with the admin key kept in localStorage.
+const KEY = 'id-verify-admin-key'
+const $ = (s, el = document) => el.querySelector(s)
+const $$ = (s, el = document) => [...el.querySelectorAll(s)]
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
+const when = (iso) => (iso ? new Date(iso).toLocaleString() : '')
+const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive' }
+let DOC_TYPES = []
+
+// ── API ─────────────────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'X-API-Key': localStorage.getItem(KEY) || '', ...(opts.headers || {}) } })
+  if (res.status === 401) { askKey(); throw new Error('Admin key missing or wrong.') }
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null
+  if (!res.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail || res.statusText))
+  return data
+}
+const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+async function imgUrl(path) {
+  const res = await fetch(path, { headers: { 'X-API-Key': localStorage.getItem(KEY) || '' } })
+  return res.ok ? URL.createObjectURL(await res.blob()) : ''
+}
+
+function askKey() {
+  const d = $('#key-dialog')
+  if (!d.open) d.showModal()
+}
+$('#key-form').addEventListener('submit', () => { localStorage.setItem(KEY, $('#key-input').value.trim()); location.reload() })
+$('#change-key').addEventListener('click', askKey)
+
+// ── Tabs ────────────────────────────────────────────────────────────────
+const loaders = { review: loadReview, training: loadTraining, models: loadModels }
+$$('nav button').forEach((b) => b.addEventListener('click', () => {
+  $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
+  loaders[b.dataset.tab]?.()
+}))
+
+// ── Health ──────────────────────────────────────────────────────────────
+async function loadHealth() {
+  const h = await (await fetch('/health')).json()
+  DOC_TYPES = h.doc_types
+  $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
+  const ds = !h.docshield.enabled ? 'off' : h.docshield.reachable ? 'online' : h.docshield.configured ? 'unreachable' : 'not set'
+  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · DocShield ${ds} · DocuGuard ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})`
+}
+
+// ── Result rendering (shared by Check and Review) ──────────────────────
+async function renderCheck(c) {
+  const src = await imgUrl(c.image.url)
+  const ds = c.docshield, dg = c.docuguard
+  const regions = (ds?.regions || []).map((r) =>
+    `<div class="region" style="left:${r.left}%;top:${r.top}%;width:${r.width}%;height:${r.height}%" title="${esc(r.reason)}"><span>${esc(r.label)}</span></div>`).join('')
+  const list = (items) => (items?.length ? `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="muted">none</p>')
+  const stage = (name, s) => (s ? `<tr><td>${name}</td><td>${esc(s.predicted)}</td><td>${pct(s.confidence)}</td><td class="muted">${esc(s.model)}</td></tr>` : '')
+
+  return `
+  <div class="result card">
+    <div><div class="imgbox"><img src="${src}" alt="document" />${regions}</div></div>
+    <div class="engines">
+      <div>
+        <span class="badge b-${c.verdict}">${LABELS[c.verdict] || c.verdict}</span>
+        ${c.flagged ? '<strong> · flagged for review</strong>' : ''}
+        <div class="muted">${esc(c.flag_reasons.join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
+        <div class="muted">${esc(c.doc_type_hint || 'type auto-detected')} · ${c.duration_ms} ms · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
+      </div>
+      <div class="engine">
+        <h3>1 · DocShield ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
+        ${c.docshield_error ? `<p class="err">${esc(c.docshield_error)}</p>` : ''}
+        ${ds ? `<p>${esc(ds.summary)}</p><strong>Looks fake because</strong>${list(ds.fake_indicators)}<strong>Looks real because</strong>${list(ds.real_indicators)}` : ''}
+      </div>
+      <div class="engine">
+        <h3>2 · DocuGuard ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}</span>` : ''}</h3>
+        ${c.docuguard_error ? `<p class="err">${esc(c.docuguard_error)}</p>` : ''}
+        ${dg ? `<p class="muted">Judged as <b>${esc(dg.judged_as)}</b>${dg.fallback ? ' using a generic built-in model (no trained model for this type yet)' : ''}</p>
+        <table><tr><th>Stage</th><th>Result</th><th>Conf.</th><th>Model</th></tr>
+        ${stage('Doc type', dg.doc_type)}${stage('Real / fake', dg.binary)}${stage('Fraud type', dg.fraud_type)}</table>` : ''}
+      </div>
+    </div>
+  </div>`
+}
+
+// ── Check tab ───────────────────────────────────────────────────────────
+$('#check-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const fd = new FormData(e.target)
+  fd.append('source', 'ui')
+  const btn = $('button', e.target)
+  btn.disabled = true
+  $('#check-result').innerHTML = '<p class="muted">Running DocShield, then DocuGuard…</p>'
+  try {
+    $('#check-result').innerHTML = await renderCheck(await api('/v1/checks', { method: 'POST', body: fd }))
+  } catch (err) {
+    $('#check-result').innerHTML = `<p class="err">${esc(err.message)}</p>`
+  } finally { btn.disabled = false }
+})
+
+// ── Review tab ──────────────────────────────────────────────────────────
+$('#reviewer-name').value = localStorage.getItem('id-verify-reviewer') || ''
+$('#reviewer-name').addEventListener('change', (e) => localStorage.setItem('id-verify-reviewer', e.target.value))
+$('#review-filter').addEventListener('change', loadReview)
+$('#review-refresh').addEventListener('click', loadReview)
+
+async function loadReview() {
+  const f = $('#review-filter').value
+  const q = f === 'pending' ? '?review_status=pending' : f === 'flagged' ? '?flagged=true' : f === 'reviewed' ? '?review_status=reviewed' : ''
+  try {
+    const { items, total } = await api(`/v1/checks${q}${q ? '&' : '?'}limit=100`)
+    $('#review-list').innerHTML = items.length ? items.map((c) => `
+      <li data-id="${c.id}">
+        <div><span class="badge b-${c.verdict}">${LABELS[c.verdict]}</span> <span class="badge b-${c.review.status}">${c.review.status}${c.review.label ? ': ' + c.review.label : ''}</span></div>
+        <div>${esc(c.doc_type_hint || 'auto')} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}</div>
+        <div class="muted">${when(c.created_at)}</div>
+      </li>`).join('') + `<li class="muted">${total} total</li>` : '<li class="muted">Nothing here.</li>'
+    $$('#review-list li[data-id]').forEach((li) => li.addEventListener('click', () => openReview(li.dataset.id)))
+  } catch (err) { $('#review-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
+}
+
+async function openReview(id) {
+  $$('#review-list li').forEach((li) => li.classList.toggle('sel', li.dataset.id === id))
+  const c = await api(`/v1/checks/${id}`)
+  const r = c.review
+  const docType = r.doc_type || c.doc_type_hint || c.docuguard?.judged_as || ''
+  const opts = [...new Set([...DOC_TYPES, docType].filter(Boolean))].map((d) => `<option ${d === docType ? 'selected' : ''}>${esc(d)}</option>`).join('')
+  $('#review-detail').innerHTML = await renderCheck(c) + `
+    <form id="decision" class="card row-form">
+      <label>Decision <select name="label">
+        <option value="real" ${r.label === 'real' ? 'selected' : ''}>Real: approve</option>
+        <option value="fake" ${r.label === 'fake' || (!r.label && c.verdict === 'suspected_fake') ? 'selected' : ''}>Fake: reject as forged</option>
+      </select></label>
+      <label>Document type <select name="doc_type">${opts}</select></label>
+      <label>Fraud type (fake only) <input name="fraud_type" value="${esc(r.fraud_type || c.docuguard?.fraud_type?.predicted || '')}" /></label>
+      <label style="flex:1">Note <input name="note" value="${esc(r.note || '')}" /></label>
+      <button type="submit">${r.status === 'reviewed' ? 'Update decision' : 'Save decision'}</button>
+      <p class="muted" style="width:100%;margin:0">Saving adds this image to the training set with your label${r.training_sample_id ? ' (already in the set; saving updates its label)' : ''}.</p>
+    </form>`
+  $('#decision').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const body = Object.fromEntries(new FormData(e.target))
+    body.reviewer = $('#reviewer-name').value || null
+    try { await postJson(`/v1/checks/${id}/review`, body); await loadReview(); await openReview(id) } catch (err) { alert(err.message) }
+  })
+}
+
+// ── Training tab ────────────────────────────────────────────────────────
+let pollTimer = null
+
+async function loadTraining() {
+  try {
+    const [{ summary, items }, { items: runs }] = await Promise.all([api('/v1/training/samples?limit=120'), api('/v1/training/runs')])
+    $('#dataset-summary').innerHTML = summary.doc_types.length ? `
+      <table><tr><th>Type</th><th>Real</th><th>Fake</th><th>From review</th><th>From admin</th><th>Real/fake</th><th>Fraud type</th></tr>
+      ${summary.doc_types.map((d) => `<tr><td>${esc(d.doc_type)}</td><td>${d.real}</td><td>${d.fake}</td><td>${d.from_review}</td><td>${d.from_admin}</td>
+        <td>${d.binary_ready ? '✅ ready' : 'needs 2+2'}</td><td>${d.fraud_type_ready ? '✅ ready' : '–'}</td></tr>`).join('')}</table>
+      <p class="muted">${summary.total_samples} samples · document type stage ${summary.doc_type_ready ? 'ready' : 'needs 2 types'}</p>`
+      : '<p class="muted">No samples yet. Review checks or upload labelled images.</p>'
+    renderRuns(runs)
+    const thumbs = await Promise.all(items.map(async (s) => `
+      <div class="thumb"><img src="${await imgUrl(s.image_url)}" alt="" />
+        <span class="badge b-${s.label}">${s.label}</span> ${esc(s.doc_type)} ${s.fraud_type ? '· ' + esc(s.fraud_type) : ''}
+        <div class="muted">${s.source}</div>
+        <button class="link" data-del="${s.id}">remove</button></div>`))
+    $('#samples').innerHTML = thumbs.join('')
+    $$('#samples [data-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Remove this sample from the training set?')) return
+      await api(`/v1/training/samples/${b.dataset.del}`, { method: 'DELETE' }); loadTraining()
+    }))
+  } catch (err) { $('#dataset-summary').innerHTML = `<p class="err">${esc(err.message)}</p>` }
+}
+
+function renderRuns(runs) {
+  $('#runs').innerHTML = runs.length ? `<div class="card"><h2>Training runs</h2>${runs.slice(0, 5).map((r) => {
+    const last = r.history[r.history.length - 1]
+    return `<div><b>${esc(r.stage)}</b> ${r.doc_type ? esc(r.doc_type) : ''} · <span class="badge b-${r.status === 'completed' ? 'real' : r.status === 'failed' ? 'fake' : 'pending'}">${r.status}</span>
+      · ${r.tasks_completed}/${r.tasks_total} models · ${esc(r.current_task || '')} ${last ? `· epoch ${last.epoch}/${last.epochs}, val acc ${pct(last.val_acc)}` : ''}
+      <span class="muted">${when(r.started_at)}</span>
+      ${r.status === 'running' ? `<div class="progress"><div style="width:${r.progress}%"></div></div>` : ''}
+      ${r.error ? `<div class="err">${esc(r.error)}</div>` : ''}</div>`
+  }).join('<hr>')}</div>` : ''
+  clearTimeout(pollTimer)
+  if (runs.some((r) => r.status === 'running')) pollTimer = setTimeout(async () => renderRuns((await api('/v1/training/runs')).items), 3000)
+}
+
+$('#upload-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const fd = new FormData(e.target)
+  fd.append('uploaded_by', $('#reviewer-name').value || 'admin')
+  try {
+    const res = await api('/v1/training/samples', { method: 'POST', body: fd })
+    $('#upload-msg').textContent = `Added ${res.added.length}.` + (res.errors.length ? ` Skipped: ${res.errors.map((x) => `${x.filename} (${x.error})`).join(', ')}` : '')
+    e.target.reset(); loadTraining()
+  } catch (err) { $('#upload-msg').textContent = err.message }
+})
+
+$('#run-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const b = Object.fromEntries(new FormData(e.target))
+  const body = { stage: b.stage, doc_type: b.doc_type || null, epochs: +b.epochs, batch_size: +b.batch_size, learning_rate: +b.learning_rate, started_by: $('#reviewer-name').value || null }
+  try { await postJson('/v1/training/runs', body); loadTraining() } catch (err) { alert(err.message) }
+})
+
+// ── Models tab ──────────────────────────────────────────────────────────
+async function loadModels() {
+  try {
+    const { builtin, trained } = await api('/v1/models')
+    $('#models').innerHTML = `
+      <div class="card"><h2>Trained versions</h2>
+      ${trained.length ? `<table><tr><th>Stage</th><th>Doc type</th><th>Val acc</th><th>Samples</th><th>Created</th><th></th></tr>
+      ${trained.map((m) => `<tr><td>${m.stage}</td><td>${esc(m.doc_type || '–')}</td><td>${pct(m.val_acc)}</td><td>${m.num_samples}</td><td>${when(m.created_at)}</td>
+        <td>${m.active ? `<span class="badge b-real">active</span> <button class="danger" data-off="${m.id}">Use built-in</button>` : `<button class="secondary" data-on="${m.id}">Activate</button>`}</td></tr>`).join('')}</table>`
+        : '<p class="muted">No trained models yet. Every training run adds a version here; the newest becomes active.</p>'}
+      </div>
+      <div class="card"><h2>Built-in models</h2><p class="muted">${esc(builtin.builtin_dir)} · ${builtin.device}</p>
+      <ul>${builtin.builtin_found.map((n) => `<li>${esc(n)}</li>`).join('') || '<li class="err">None found. Set BUILTIN_MODELS_DIR.</li>'}</ul></div>`
+    $$('#models [data-on]').forEach((b) => b.addEventListener('click', async () => { await api(`/v1/models/${b.dataset.on}/activate`, { method: 'POST' }); loadModels() }))
+    $$('#models [data-off]').forEach((b) => b.addEventListener('click', async () => { await api(`/v1/models/${b.dataset.off}/deactivate`, { method: 'POST' }); loadModels() }))
+  } catch (err) { $('#models').innerHTML = `<p class="err">${esc(err.message)}</p>` }
+}
+
+if (!localStorage.getItem(KEY)) askKey()
+loadHealth()

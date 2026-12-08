@@ -1,0 +1,188 @@
+"""Run a document through the engines, combine their verdicts, and turn staff reviews into training samples."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import storage
+from app.config import get_settings
+from app.engines import get_engines
+from app.engines.docuguard.model_loader import slugify_doc_type
+from app.models import Check, TrainingSample, utcnow
+from app.services.registry import lookup_for
+
+log = logging.getLogger(__name__)
+
+DOC_TYPES = ["citizenship", "national_id", "passport", "drivers_license", "id_card", "other"]
+
+
+def normalize_doc_type(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return slugify_doc_type(value) if value else None
+
+
+def normalize_fraud_type(value: str | None) -> str | None:
+    value = re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
+    return value or None
+
+
+def combine(docshield: dict | None, docshield_error: str | None,
+            docuguard: dict | None, docuguard_error: str | None) -> tuple[str, bool, list[str], list[str]]:
+    """Return (verdict, flagged, flag_reasons, notes)."""
+    reasons: list[str] = []
+    notes: list[str] = []
+
+    if docshield and docshield.get("verdict") == "fake":
+        reasons.append("docshield_fake")
+    if docuguard and docuguard.get("verdict") == "fake":
+        reasons.append("docuguard_fake")
+    fake = bool(reasons)
+
+    if docshield_error:
+        reasons.append("docshield_unavailable")
+    if docuguard_error:
+        reasons.append("docuguard_unavailable")
+    if docuguard and docuguard.get("fallback"):
+        notes.append(f"docuguard_not_trained_for:{docuguard.get('judged_as')}")
+
+    ran = [r for r in (docshield, docuguard) if r]
+    if fake:
+        verdict = "suspected_fake"
+    elif docshield_error or docuguard_error or not ran:
+        verdict = "inconclusive"
+    else:
+        verdict = "likely_real"
+    return verdict, verdict != "likely_real", reasons, notes
+
+
+def run_check(db: Session, *, content: bytes, doc_type: str | None,
+              external_ref: str | None, source: str) -> Check:
+    started = time.monotonic()
+    stored, image = storage.save(content, "uploads")
+    settings = get_settings()
+    engines = get_engines()
+    hint = normalize_doc_type(doc_type)
+    notes: list[str] = []
+
+    docshield = docshield_error = None
+    if settings.docshield_enabled:
+        try:
+            docshield = engines.docshield.analyze(content, stored.mime, image)
+        except Exception as exc:  # an engine failure must not fail the check
+            log.warning("DocShield failed: %s", exc)
+            docshield_error = str(exc)
+    else:
+        notes.append("docshield_disabled")
+
+    docuguard = docuguard_error = None
+    if settings.docuguard_enabled:
+        try:
+            docuguard = engines.docuguard.run(image, hint, lookup_for(db))
+        except Exception as exc:
+            log.warning("DocuGuard failed: %s", exc)
+            docuguard_error = str(exc)
+    else:
+        notes.append("docuguard_disabled")
+
+    verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error)
+
+    check = Check(
+        external_ref=(external_ref or "").strip()[:191] or None,
+        source=source,
+        doc_type_hint=hint,
+        image_path=stored.rel_path,
+        image_sha256=stored.sha256,
+        image_mime=stored.mime,
+        width=stored.width,
+        height=stored.height,
+        verdict=verdict,
+        flagged=flagged,
+        flag_reasons=reasons,
+        notes=notes + more_notes,
+        docshield=docshield,
+        docshield_error=docshield_error,
+        docuguard=docuguard,
+        docuguard_error=docuguard_error,
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
+    db.add(check)
+    db.commit()
+    return check
+
+
+def review(db: Session, check: Check, *, label: str, doc_type: str, fraud_type: str | None,
+           note: str | None, by: str) -> TrainingSample:
+    """Record the staff decision and keep it as this check's training sample (replacing any earlier one)."""
+    if label not in ("real", "fake"):
+        raise ValueError("label must be 'real' or 'fake'")
+    slug = normalize_doc_type(doc_type)
+    if not slug:
+        raise ValueError("doc_type is required")
+    fraud = normalize_fraud_type(fraud_type) if label == "fake" else None
+
+    check.review_status = "reviewed"
+    check.review_label = label
+    check.review_doc_type = slug
+    check.review_fraud_type = fraud
+    check.review_note = (note or "").strip() or None
+    check.reviewed_by = by
+    check.reviewed_at = utcnow()
+
+    sample = db.scalars(select(TrainingSample).where(TrainingSample.check_id == check.id)).first()
+    if sample is None:
+        sample = TrainingSample(
+            check_id=check.id,
+            source="review",
+            image_path=storage.copy_to(check.image_path, "samples"),
+            image_sha256=check.image_sha256,
+            width=check.width,
+            height=check.height,
+        )
+        db.add(sample)
+    sample.doc_type = slug
+    sample.doc_slug = slug
+    sample.label = label
+    sample.fraud_type = fraud
+    sample.created_by = by
+    db.commit()
+    return sample
+
+
+def serialize(check: Check, sample_id: str | None = None) -> dict:
+    return {
+        "id": check.id,
+        "external_ref": check.external_ref,
+        "source": check.source,
+        "doc_type_hint": check.doc_type_hint,
+        "verdict": check.verdict,
+        "flagged": check.flagged,
+        "flag_reasons": check.flag_reasons or [],
+        "notes": check.notes or [],
+        "docshield": check.docshield,
+        "docshield_error": check.docshield_error,
+        "docuguard": check.docuguard,
+        "docuguard_error": check.docuguard_error,
+        "image": {"width": check.width, "height": check.height, "mime": check.image_mime,
+                  "sha256": check.image_sha256, "url": f"/v1/checks/{check.id}/image"},
+        "duration_ms": check.duration_ms,
+        "review": {
+            "status": check.review_status,
+            "label": check.review_label,
+            "doc_type": check.review_doc_type,
+            "fraud_type": check.review_fraud_type,
+            "note": check.review_note,
+            "by": check.reviewed_by,
+            "at": iso(check.reviewed_at),
+            "training_sample_id": sample_id,
+        },
+        "created_at": iso(check.created_at),
+    }
+
+
+def iso(dt) -> str | None:
+    return dt.isoformat() + "Z" if dt else None
