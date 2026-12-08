@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +35,12 @@ class Settings(BaseSettings):
 
     # Perceptual-hash distance (0-64) at or below which two images count as the same document
     duplicate_max_distance: int = 6
+
+    @field_validator("storage_dir", "builtin_models_dir")
+    @classmethod
+    def _inside_project(cls, v: Path) -> Path:
+        """Relative paths are taken from the project folder, not from where the server was started."""
+        return v if v.is_absolute() else (ROOT / v).resolve()
 
     @property
     def uploads_dir(self) -> Path:

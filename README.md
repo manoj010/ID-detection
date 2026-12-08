@@ -15,10 +15,26 @@ How it works (engines, flow, training): [docs/OVERVIEW.md](docs/OVERVIEW.md). De
 ## Run locally (Windows)
 
 Needs Python 3.11 (`uv` installs it), a MySQL server (Laragon on 3306 works) and
-the DocuGuard `.pth` files.
+the DocuGuard model files in `models/`.
+
+### Model files
+
+The 8 built-in DocuGuard files (~560 MB) are not in git. Put them in `models/`:
 
 ```
-copy .env.example .env      # then set the keys, DOCSHIELD_* and BUILTIN_MODELS_DIR
+resnet18_document_classifier_9k.pth   vit_document_classifier_9k.pth
+vit_id_card_binary_20k.pth            vit_id_card_fraud_type_20k.pth
+vit_passport_binary_20k.pth           vit_passport_fraud_type_20k.pth
+vit_drivers_license_binary_15k.pth    vit_drivers_license_fraud_type_15k.pth
+```
+
+They come from DocuGuard's `models/final_models`. Optional DiT-Base versions
+(`dit_*.pth`) are used too if placed there.
+
+### Start
+
+```
+copy .env.example .env      # then set DOCSHIELD_*
 start.bat                   # creates .venv, installs, serves http://127.0.0.1:8100/ui/
 ```
 
@@ -38,7 +54,7 @@ The `id_verify` database and its tables are created on first start.
 docker compose up --build   # MySQL on host port 3309, API on 8100
 ```
 
-Set `BUILTIN_MODELS_HOST_DIR` if the `.pth` files are not in `../final-project/models/final_models`.
+The container reads the model files from `./models` and keeps uploads in `./storage`.
 
 ## Use the API
 
@@ -58,5 +74,4 @@ docs: http://127.0.0.1:8100/docs.
 ```
 
 The tests use SQLite in memory and fake engines. One smoke test runs the real
-DocuGuard models when they are found (`REAL_MODELS_DIR`, default
-`D:/intopros/final-project/models/final_models`).
+DocuGuard models when they are found in `models/` (or `REAL_MODELS_DIR`).

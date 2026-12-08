@@ -26,7 +26,7 @@ services:
       - "8100:8100"
     volumes:
       - ./storage:/data/storage
-      - ${BUILTIN_MODELS_HOST_DIR:-../final-project/models/final_models}:/models:ro
+      - ./models:/models:ro
     depends_on:
       mysql:
         condition: service_healthy

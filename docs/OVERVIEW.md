@@ -140,7 +140,7 @@ flowchart LR
 | Uploaded documents | `storage/uploads/<year>/<month>/<sha>.<ext>` |
 | Training images | `storage/samples/…` (review samples are copies of the upload) |
 | Trained model files | `storage/models/<stage>_<type>_<id>.pth` |
-| Built-in model files | `BUILTIN_MODELS_DIR` (about 650 MB, not in git) |
+| Built-in model files | `models/` in the project folder (about 560 MB, not in git) |
 
 Tables and new columns are created automatically on start-up.
 

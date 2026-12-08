@@ -9,7 +9,7 @@ from PIL import Image
 from app.config import Settings
 from app.engines.docshield import DocShieldClient, DocShieldError, normalize_regions, parse_loose, prepare_image
 
-REAL_MODELS = Path(os.environ.get("REAL_MODELS_DIR", "D:/intopros/final-project/models/final_models"))
+REAL_MODELS = Path(os.environ.get("REAL_MODELS_DIR", Path(__file__).resolve().parent.parent / "models"))
 
 
 def make_client(handler, **over):

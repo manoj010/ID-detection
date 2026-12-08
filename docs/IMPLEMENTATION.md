@@ -236,7 +236,7 @@ storage/             uploads/, samples/, models/   (gitignored)
 ```
 DATABASE_URL=mysql+pymysql://root:@127.0.0.1:3306/id_verify
 STORAGE_DIR=./storage
-BUILTIN_MODELS_DIR=D:/intopros/final-project/models/final_models
+BUILTIN_MODELS_DIR=./models
 DOCSHIELD_ENABLED=true
 DOCSHIELD_BASE_URL=https://xxxx.ngrok-free.dev
 DOCSHIELD_API_KEY=
@@ -249,8 +249,8 @@ DUPLICATE_MAX_DISTANCE=6
 MAX_UPLOAD_MB=10
 ```
 
-The built-in `.pth` files (~650 MB) are not copied into the repo; the API
-reads them from `BUILTIN_MODELS_DIR`.
+The built-in `.pth` files (~560 MB) live in the project's `models/` folder,
+which git ignores. Relative paths in `.env` start at the project folder.
 
 ## 9. Build order
 
