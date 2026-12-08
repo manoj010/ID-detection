@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -44,6 +44,9 @@ class Check(Base):
     rules: Mapped[dict | None] = mapped_column(JSON)
     # 64-bit perceptual hash (hex) to find the same document sent again
     phash: Mapped[str | None] = mapped_column(String(16), index=True)
+    # Stage 3: the document photo's ArcFace embedding (512 float32) and a crop of it
+    face_embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+    face_crop_path: Mapped[str | None] = mapped_column(String(512))
 
     review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     review_label: Mapped[str | None] = mapped_column(String(8))

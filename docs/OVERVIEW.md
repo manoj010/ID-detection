@@ -219,7 +219,7 @@ tests/                         pytest suite
 
 ## 12. Planned
 
-- Face match between the ID photo and a selfie (InsightFace), with liveness.
+- Faces (InsightFace, IMPLEMENTATION.md section 11): step 1 is built (photo on the document, its embedding and crop, ghost-photo check). Next: the same customer across documents and years, then selfie + liveness.
 - Generating fake training samples from real ones (photo swap, text edits, re-photographed screens).
 - Bikram Sambat to A.D. conversion.
 - Comparing document fields with what the customer typed in LianInbox KYC.

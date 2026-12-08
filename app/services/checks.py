@@ -15,7 +15,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import duplicates
+from app.services import duplicates, faces
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake":
         reasons.append("docuguard_fake")
-    issues = (rules.get("fields") or {}).get("issues", [])
+    issues = [*(rules.get("fields") or {}).get("issues", []), *(rules.get("face") or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -116,11 +116,18 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
     else:
         notes.append("docuguard_disabled")
 
+    face = face_embedding = face_crop = None
+    if settings.face_enabled and engines.face is not None:
+        face, face_embedding, face_crop = faces.analyze(engines.face, image, hint)
+    else:
+        notes.append("face_disabled")
+
     phash = duplicates.dhash(image)
     rules = {
         "duplicates": duplicates.find(db, phash=phash, sha256=stored.sha256, external_ref=ref,
                                       max_distance=settings.duplicate_max_distance),
         "fields": field_rules.check((docshield or {}).get("fields"), hint) if docshield else None,
+        "face": face,
     }
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
@@ -143,6 +150,8 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
         docuguard_error=docuguard_error,
         rules=rules,
         phash=phash,
+        face_embedding=face_embedding,
+        face_crop_path=face_crop,
         duration_ms=int((time.monotonic() - started) * 1000),
     )
     db.add(check)
@@ -205,6 +214,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
         "rules": check.rules,
         "image": {"width": check.width, "height": check.height, "mime": check.image_mime,
                   "sha256": check.image_sha256, "url": f"/v1/checks/{check.id}/image"},
+        "face_url": f"/v1/checks/{check.id}/face" if check.face_crop_path else None,
         "duration_ms": check.duration_ms,
         "review": {
             "status": check.review_status,

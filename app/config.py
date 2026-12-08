@@ -44,11 +44,31 @@ class Settings(BaseSettings):
     # Perceptual-hash distance (0-64) at or below which two images count as the same document
     duplicate_max_distance: int = 6
 
-    @field_validator("storage_dir", "builtin_models_dir")
+    # Stage 3: faces (InsightFace). Model packs download on first use into face_models_dir.
+    face_enabled: bool = True
+    face_model: str = "buffalo_l"
+    face_models_dir: Path | None = None  # default: STORAGE_DIR/insightface
+    # 1024 finds the small, faded ghost photo on a National ID that 640 misses
+    face_det_size: int = 1024
+    face_det_thresh: float = 0.5
+    # Cosine similarity below which a card's ghost photo does not match its main photo
+    face_ghost_min_similarity: float = 0.05
+
+    @field_validator("storage_dir", "builtin_models_dir", "face_models_dir")
     @classmethod
-    def _inside_project(cls, v: Path) -> Path:
+    def _inside_project(cls, v: Path | None) -> Path | None:
         """Relative paths are taken from the project folder, not from where the server was started."""
+        if v is None:
+            return None
         return v if v.is_absolute() else (ROOT / v).resolve()
+
+    @property
+    def insightface_dir(self) -> Path:
+        return self.face_models_dir or self.storage_dir / "insightface"
+
+    @property
+    def faces_dir(self) -> Path:
+        return self.storage_dir / "faces"
 
     @property
     def uploads_dir(self) -> Path:

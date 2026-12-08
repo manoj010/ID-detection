@@ -64,9 +64,30 @@ class FakeDocuGuard:
         return "No DocuGuard model files found in x (test fake)."
 
 
+def fake_face(bbox=(10, 2, 50, 38), score=0.9, seed=1):
+    import numpy as np
+    from app.engines.face import DetectedFace
+    v = np.random.default_rng(seed).standard_normal(512).astype(np.float32)
+    return DetectedFace(bbox, score, v / np.linalg.norm(v))
+
+
+class FakeFace:
+    def __init__(self):
+        self.faces = [fake_face()]
+        self.error = None
+
+    def detect(self, image):
+        if self.error:
+            raise RuntimeError(self.error)
+        return sorted(self.faces, key=lambda f: f.area, reverse=True)
+
+    def status(self):
+        return {"loaded": True, "model": "fake", "models_dir": "x", "error": None}
+
+
 @pytest.fixture
 def engines():
-    e = Engines(FakeDocShield(), FakeDocuGuard())
+    e = Engines(FakeDocShield(), FakeDocuGuard(), FakeFace())
     set_engines(e)
     yield e
     set_engines(None)

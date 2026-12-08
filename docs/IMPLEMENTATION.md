@@ -9,7 +9,7 @@ it runs on its own and nothing in omichat changes.
 
 | Topic | Decision |
 |---|---|
-| Checks, in order | 1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible (LM Studio) server. 2. **DocuGuard**: the ViT pipeline from `final-project` (document type → real/fake → fraud type). A third slot is reserved for face matching (InsightFace) later. |
+| Checks, in order | 1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible (LM Studio) server. 2. **DocuGuard**: the ViT pipeline from `final-project` (document type → real/fake → fraud type). 3. **Faces** (InsightFace, stage 3 — see section 11): the photo on the document, and later the same person across documents. |
 | What a "fake" result does | It **flags the check for staff review**. It never blocks, and the customer is never told. |
 | Training labels | Come only from **people**: a staff review decision on a check, or an admin uploading labelled samples. The models never learn from their own verdicts. |
 | When training runs | Only when an admin starts it. Each run produces new model versions. A version goes live on its own only if it clears a minimum score and sample count and beats the active one; otherwise an admin can activate it by hand or switch back to an older version. |
@@ -17,7 +17,7 @@ it runs on its own and nothing in omichat changes.
 | Storage | **MySQL** for all records. Image files and trained `.pth` files on local disk; MySQL keeps their paths. |
 | Auth | Optional `API_KEY` (`X-API-Key` header) on every `/v1` route. Off on 127.0.0.1; on the network a key is generated if none is set. |
 | Runtime | Python 3.11, FastAPI, runs on CPU. Local MySQL (Laragon, port 3306) for development; `docker-compose.yml` brings up its own MySQL on port 3309. |
-| Out of scope now | omichat changes, InsightFace, Cloudinary, OAuth, user accounts, PDF input. |
+| Out of scope now | omichat changes, Cloudinary, OAuth, user accounts, PDF input. |
 
 ## 2. Request flow
 
@@ -27,10 +27,11 @@ client ──POST /v1/checks (image, doc_type?, external_ref?)──► API
    2. DocShield   → verdict real|fake, confidence, reasons, suspicious regions, and the
                     fields printed on the document (prompt is Nepal- and doc-type-aware)
    3. DocuGuard   → stage 1 doc type, stage 2 real/fake (TTA), stage 3 fraud type if fake
-   4. rule checks → duplicates (perceptual hash), passport/ID MRZ check digits,
+   4. faces       → photo on the document, its embedding and crop, ghost-photo match
+   5. rule checks → duplicates (perceptual hash), passport/ID MRZ check digits,
                     field consistency (needs DocShield's fields)
-   5. combine     → overall verdict + flag + reasons
-   6. store the row in `checks`, return it
+   6. combine     → overall verdict + flag + reasons
+   7. store the row in `checks`, return it
 ```
 
 An engine that fails (server down, model file missing) does not fail the
@@ -68,6 +69,8 @@ tampering → `suspected_fake`), **warn** (needs a person → `inconclusive`),
 | `implausible_birth_date` | warn | Birth date in the future or over 120 years ago |
 | `issued_before_16` | warn | Citizenship issued before age 16 |
 | `mrz_not_read`, `mrz_unreadable`, `foreign_document` | note | Passport MRZ not read, lines the wrong length, MRZ nationality not NPL |
+| `ghost_photo_mismatch` | warn | NID / passport ghost photo does not match the main photo (section 11) |
+| `face_not_found`, `face_too_small`, `face_unavailable` | note | No usable photo found, or the face engine did not run (section 11) |
 
 The MRZ text comes from DocShield (no OCR engine is installed yet). The check
 digits are computed in code, so a model that misreads or invents MRZ lines
@@ -135,7 +138,7 @@ treat DocuGuard results on Nepali documents as weak.
 
 | Table | Purpose / key columns |
 |---|---|
-| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `rules` (json), `phash`, `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
+| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `rules` (json), `phash`, `face_embedding` (blob, 512 float32), `face_crop_path`, `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
 | `training_samples` | `id`, `doc_type`, `doc_slug`, `label` (real/fake), `fraud_type`, `image_path`, `image_sha256`, `width`, `height`, `source` (review/admin), `check_id` (unique, nullable), `created_by`, `created_at` |
 | `training_runs` | `id`, `status` (running/completed/failed), `stage`, `doc_type`, `arch`, `epochs`, `batch_size`, `learning_rate`, `device`, `progress`, `current_task`, `history` (json), `error`, `started_at`, `finished_at` |
 | `trained_models` | `id`, `stage` (doc_type/binary/fraud_type), `doc_slug` (null for doc_type), `arch`, `path`, `label_map` (json), `val_acc`, `num_samples`, `run_id`, `active`, `activation_note`, `created_at`. At most one active row per (stage, doc_slug). |
@@ -154,6 +157,7 @@ All routes under `/v1`, JSON responses, `X-API-Key` header when `API_KEY` is set
 | `POST /v1/checks` | multipart: `image`, `doc_type?`, `external_ref?` → full check result |
 | `GET /v1/checks/{id}` | one check |
 | `GET /v1/checks/{id}/image` | the stored image |
+| `GET /v1/checks/{id}/face` | the photo cropped from the document (section 11) |
 | `GET /v1/checks` | list; filters `flagged`, `review_status`, `doc_type`, `external_ref`; paged |
 | `POST /v1/checks/{id}/review` | staff decision → training sample |
 | `GET /v1/training/samples` | list samples + per-doc-type summary and readiness |
@@ -221,14 +225,16 @@ app/
     docuguard/
       model_loader.py  copied from final-project
       pipeline.py      stage 1-3 with custom-model routing
+    face.py          InsightFace detector + embeddings (lazy-loaded)
   services/
+    faces.py         photo on the document, ghost-photo check, face crop
     checks.py        run engines, combine verdict, review → sample
     training.py      dataset rules + background trainer (from final-project)
     registry.py      active model lookup in MySQL
   routes/            health, checks, training, models
 ui/                  index.html, app.js, styles.css
 tests/               pytest (SQLite in memory, engines faked)
-storage/             uploads/, samples/, models/   (gitignored)
+storage/             uploads/, samples/, models/, faces/, insightface/   (gitignored)
 ```
 
 ## 8. Configuration (`.env`)
@@ -266,5 +272,106 @@ which git ignores. Relative paths in `.env` start at the project folder.
 
 - LianInbox: call `POST /v1/checks` from `KycService::saveFile`, show the flag
   in the KYC review screen, and send staff decisions to `/review`.
-- InsightFace: compare the ID photo with a selfie or an earlier document.
 - PDF input, Alembic migrations, S3-style storage, retention / deletion rules.
+
+## 11. Stage 3 — faces (InsightFace)
+
+DocShield and DocuGuard ask "is this document fake?". The face stage asks
+"is this the same person?". The question can span documents and customers,
+so faces are a separate part of the same service: their own engine, rule
+section, endpoints and UI tab. They are not part of either document engine.
+Faces share the database, storage, API key, review queue and Docker image
+with the rest of the service.
+
+**Library:** InsightFace 2.x (`insightface` on PyPI). It uses ONNX Runtime,
+so there is no PyTorch dependency and no C++ build. The model pack is
+`buffalo_l`: SCRFD face detector + ArcFace 512-d embedding. It downloads
+(~280 MB) on first use into `STORAGE_DIR/insightface`. The code is MIT; the
+pretrained models are non-commercial. A commercial licence is needed before
+production; testing is fine.
+
+### Settled decisions
+
+- The customer link is `external_ref`, the same field the duplicate check
+  already uses. LianInbox will pass its contact id there. No new column.
+- A weak face match on its own never marks a document fake when the photos
+  are years apart. Data that does not age (name, date of birth, parents'
+  names, citizenship number) carries the identity; the face confirms it.
+- Every flag still goes to staff review only.
+
+### Build steps
+
+| Step | What | Status |
+|---|---|---|
+| 1 | Find the photo on each ID, store its embedding and a face crop, ghost-photo check | built |
+| 2 | Cross-document data matching per `external_ref` (name, DOB, parents, citizenship no.) | next |
+| 3 | Face comparison between a customer's documents, with an age-gap-aware threshold | |
+| 4 | Customer gallery: approved documents become extra reference faces | |
+| 5 | Selfie upload + InsightFace RGB liveness add-on | |
+| 6 | Same face on another customer's document; threshold tuning from staff decisions | |
+
+### Step 1 — photo on the document
+
+On each check the face engine detects every face and keeps the largest one as
+the document photo. It stores:
+
+- the photo's 512-d embedding in `checks.face_embedding` (2 KB, float32), so
+  later steps compare without re-reading images;
+- a crop in `storage/faces/…` (`checks.face_crop_path`), served at
+  `GET /v1/checks/{id}/face`;
+- `rules.face` in the check result.
+
+Nepali National ID cards and passports also print a small **ghost photo**.
+When a second face is found on those types, it is compared with the main
+photo. A replaced main photo will not match its ghost. This is the
+face_replacement fraud that DocuGuard's stage 3 also targets.
+
+| Finding | Code | Severity |
+|---|---|---|
+| No face on a type that carries a photo (`citizenship_front`, `national_id_front`, `passport`, `drivers_license_front`) | `face_not_found` | note: becomes warn once detection is measured on real Nepali documents |
+| Photo smaller than 40 px wide | `face_too_small` | note |
+| Ghost photo does not match the main photo (similarity < `FACE_GHOST_MIN_SIMILARITY`) | `ghost_photo_mismatch` | warn |
+| Face engine failed or models missing | `face_unavailable` | note (never blocks a check) |
+
+Measured on the sample cards, at 1024 px detection: the official NID sample
+scored 0.73 between main photo and ghost. A real, faded NID scored 0.17
+between its photo and ghost. Two different people scored −0.06. Hence the low
+ghost threshold (0.05). It is tuned as reviewed cards come in.
+
+### Step 2 — cross-document data (next)
+
+Documents are compared with the customer's earlier checks (same
+`external_ref`). The fields come from DocShield: full name, date of birth,
+father's / mother's name, and citizenship number. The NID prints the
+citizenship number on some cards. Names are compared after normalising case,
+spacing and transliteration. A clash on a field that cannot change (date of
+birth, citizenship number) is a fail; a name difference is a warn.
+
+### Step 3 — face across documents and years
+
+The age at each photo comes from the date of birth and each document's issue
+date. The match threshold drops as the age gap grows. Across a large gap
+(e.g. citizenship photo at 16, NID at 30) a weak match with matching data is
+only a note:
+
+| Data | Face | Age gap | Result |
+|---|---|---|---|
+| matches | matches | any | pass |
+| matches | weak | large | note |
+| matches | weak | small | warn |
+| matches | clearly different | small | fail |
+| differs | same face | any | fail (same person, different identity) |
+
+### Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `FACE_ENABLED` | `true` | turn the face stage off |
+| `FACE_MODEL` | `buffalo_l` | InsightFace model pack |
+| `FACE_MODELS_DIR` | `STORAGE_DIR/insightface` | where packs download (must be writable) |
+| `FACE_DET_SIZE` | `1024` | detector input size; 1024 finds faded ghost photos that 640 misses |
+| `FACE_DET_THRESH` | `0.5` | detector confidence |
+| `FACE_GHOST_MIN_SIMILARITY` | `0.05` | below this the ghost photo is a mismatch |
+
+GPU: install `onnxruntime-gpu` in place of `onnxruntime`; InsightFace picks
+CUDA automatically.

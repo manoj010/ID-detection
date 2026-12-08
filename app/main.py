@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
     if not s.api_key:
         log.warning("API_KEY is empty: every /v1 route is open. Fine on 127.0.0.1, not on a network.")
     init_engine()
-    for d in (s.uploads_dir, s.samples_dir, s.trained_models_dir):
+    for d in (s.uploads_dir, s.samples_dir, s.trained_models_dir, s.faces_dir):
         d.mkdir(parents=True, exist_ok=True)
     with session_factory()() as db:
         fail_interrupted_runs(db)
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
-              description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline).")
+              description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline) + faces (InsightFace).")
 for router in (checks.router, training.router, models.router):
     app.include_router(router, dependencies=[Depends(require_key)])
 app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
@@ -65,6 +65,7 @@ def health():
                       "reachable": engines.docshield.ping(), "model": s.docshield_model},
         "docuguard": {"enabled": s.docuguard_enabled, "builtin_models": len(builtin["builtin_found"]),
                       "device": builtin["device"]},
+        "face": {"enabled": s.face_enabled, **(engines.face.status() if engines.face else {"loaded": False})},
         "doc_types": DOC_TYPES,
         "auth_required": bool(s.api_key),
     }

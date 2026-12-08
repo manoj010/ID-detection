@@ -49,12 +49,14 @@ async function loadHealth() {
   DOC_TYPES = h.doc_types
   $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
   const ds = !h.docshield.enabled ? 'off' : h.docshield.reachable ? 'online' : h.docshield.configured ? 'unreachable' : 'not set'
-  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · DocShield ${ds} · DocuGuard ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})`
+  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · DocShield ${ds} · DocuGuard ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})` +
+    ` · Faces ${!h.face?.enabled ? 'off' : h.face.error ? 'error' : h.face.loaded ? 'loaded' : 'load on first check'}`
 }
 
 // ── Result rendering (shared by Check and Review) ──────────────────────
 async function renderCheck(c) {
   const src = await imgUrl(c.image.url)
+  const faceSrc = c.face_url ? await imgUrl(c.face_url) : ''
   const ds = c.docshield, dg = c.docuguard
   const regions = (ds?.regions || []).map((r) =>
     `<div class="region" style="left:${r.left}%;top:${r.top}%;width:${r.width}%;height:${r.height}%" title="${esc(r.reason)}"><span>${esc(r.label)}</span></div>`).join('')
@@ -84,8 +86,33 @@ async function renderCheck(c) {
         ${stage('Doc type', dg.doc_type)}${stage('Real / fake', dg.binary)}${stage('Fraud type', dg.fraud_type)}</table>` : ''}
       </div>
       ${renderRules(c.rules, ds?.fields)}
+      ${renderFace(c.rules?.face, faceSrc)}
     </div>
   </div>`
+}
+
+function renderFace(face, src) {
+  if (!face) return ''
+  const issues = face.issues || []
+  const g = face.ghost
+  const body = face.status === 'unavailable' ? `<p class="err">${esc(face.error || 'The face engine did not run.')}</p>`
+    : face.status === 'not_found' ? `<p class="muted">No face found${face.expects_photo ? ', but this document type carries a photo' : ''}.</p>`
+    : `<div class="face-row">
+         ${src ? `<img class="face-crop" src="${src}" alt="photo on the document" />` : ''}
+         <div>
+           <p>Photo found · ${face.photo.width} px wide · detector ${pct(face.photo.score)}
+             ${face.faces_found > 1 ? ` · ${face.faces_found} faces on the document` : ''}</p>
+           ${g ? `<p>Ghost photo: <span class="badge b-${!g.checked ? 'reviewed' : g.match ? 'real' : 'fake'}">${!g.checked ? 'not checked' : g.match ? 'matches' : 'does not match'}</span>
+             similarity ${g.similarity.toFixed(2)}</p>` : ''}
+           <p class="muted">Stored for comparing this customer's other documents.</p>
+         </div>
+       </div>`
+  return `
+    <div class="engine">
+      <h3>4 · Face</h3>
+      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : ''}
+      ${body}
+    </div>`
 }
 
 const SEV = { fail: 'fake', warn: 'pending', note: 'reviewed' }

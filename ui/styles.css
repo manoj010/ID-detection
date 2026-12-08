@@ -60,3 +60,7 @@ dialog { border: 1px solid var(--line); border-radius: 10px; padding: 20px; widt
 dialog menu { padding: 0; margin: 12px 0 0; display: flex; justify-content: flex-end; }
 @media (max-width: 900px) { .grid2, .split, .result { grid-template-columns: 1fr; } }
 pre { background: #f2f4f7; padding: 6px 8px; border-radius: 6px; font-size: 12px; overflow-x: auto; }
+
+.face-row { display: flex; gap: 12px; align-items: flex-start; }
+.face-crop { width: 96px; height: auto; border-radius: 6px; border: 1px solid #ddd; }
+.face-row p { margin: 0 0 6px; }

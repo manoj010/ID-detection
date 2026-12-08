@@ -94,16 +94,30 @@ def get_check_image(check_id: str, db: Session = Depends(get_db)):
     return FileResponse(path, media_type=check.image_mime)
 
 
+@router.get("/{check_id}/face")
+def get_check_face(check_id: str, db: Session = Depends(get_db)):
+    """The photo cropped from the document (stage 3)."""
+    check = _get(db, check_id)
+    if not check.face_crop_path:
+        raise HTTPException(404, "No face was found on this document")
+    path = storage.absolute(check.face_crop_path)
+    if not path.exists():
+        raise HTTPException(404, "Face crop file is missing")
+    return FileResponse(path, media_type="image/jpeg")
+
+
 @router.delete("/{check_id}")
 def delete_check(check_id: str, db: Session = Depends(get_db)):
     check = _get(db, check_id)
-    path = check.image_path
+    path, crop = check.image_path, check.face_crop_path
     db.execute(update(TrainingSample).where(TrainingSample.check_id == check_id).values(check_id=None))
     db.delete(check)
     db.commit()
     # the file may be shared by another check with the same content
     if not db.scalar(select(Check.id).where(Check.image_path == path)):
         storage.absolute(path).unlink(missing_ok=True)
+    if crop and not db.scalar(select(Check.id).where(Check.face_crop_path == crop)):
+        storage.absolute(crop).unlink(missing_ok=True)
     return {"deleted": True}
 
 
