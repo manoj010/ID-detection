@@ -31,9 +31,10 @@ def _fields(check: Check) -> dict:
 
 
 def _dedupe(issues: list[dict]) -> list[dict]:
+    """One issue per code and field: the one against the most recent document (they come first)."""
     seen, out = set(), []
     for i in issues:
-        key = (i["code"], i["detail"])
+        key = (i["code"], i.get("field") or i["detail"])
         if key not in seen:
             seen.add(key)
             out.append(i)
@@ -45,7 +46,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
     s = get_settings()
     fields = fields or {}
     cn = rules.citizenship_number(fields, doc_type)
-    age = rules.age_at_photo(fields)
+    age = rules.age_at_photo(fields, doc_type)
     result: dict = {"customer": ref, "citizenship_number": cn or None, "age_at_photo": age,
                     "documents": [], "best_face": None, "other_customers": {}, "issues": []}
 
@@ -70,7 +71,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
         e_emb = from_blob(e.face_embedding)
         if embedding is not None and e_emb is not None:
             sim = float(np.dot(embedding, e_emb))
-            e_age = rules.age_at_photo(e_fields)
+            e_age = rules.age_at_photo(e_fields, e_type)
             gap = round(abs(age - e_age), 1) if age is not None and e_age is not None else None
             status, issue = rules.judge_face(sim, gap, clash, s)
             if issue:

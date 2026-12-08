@@ -28,7 +28,9 @@ NEPAL_CONTEXT = (
     "text or digits whose font, ink, size, spacing or alignment differ from neighbouring text; "
     "stamps, seals or signatures that look pasted, duplicated, too clean, or cut off unnaturally; "
     "a picture of a screen or a printout instead of the original document; "
-    "and visible editing artefacts such as blur patches, halos or repeated texture."
+    "and visible editing artefacts such as blur patches, halos or repeated texture. "
+    "Customers photograph the physical card with a phone: glare, slight blur, shadows, perspective and "
+    "background around the card are normal and are NOT signs of forgery by themselves."
 )
 
 DOC_GUIDANCE = {
@@ -57,13 +59,31 @@ FIELD_KEYS = [
 ]
 
 
+# What each side prints, so fields are read from the right place and left empty when absent
+SIDE_GUIDANCE = {
+    "national_id_front": (
+        "The front prints the holder's photo, a small grey ghost photo of the same person, a chip, the National "
+        "Identity Number (NIN), the name (some cards print surname and given name separately: full_name_en is "
+        "given name followed by surname), date of birth in B.S. (Devanagari, next to जन्म मिति) and in A.D., sex, "
+        "and the date of issue (often A.D.). A printed photo, ghost photo, chip and printed signature are normal. "
+        "document_number is the NIN."
+    ),
+    "national_id_back": (
+        "The back prints the permanent address, citizenship type (e.g. वंशज), the citizenship certificate number "
+        "(नागरिकता नं. / CC NUMBER), the issuing officer's signature, a QR code and a card access number (CAN). "
+        "It does NOT print the holder's name, parents' names, date of birth or sex: leave those fields empty and "
+        "never copy the address into a name field. citizenship_number is the CC NUMBER, not the CAN."
+    ),
+}
+
+
 def _guidance(doc_type: str | None) -> str:
     if not doc_type:
         return ""
     base = next((g for k, g in DOC_GUIDANCE.items() if doc_type.startswith(k)), "")
     side = " You are looking at the BACK of the card." if doc_type.endswith("_back") else (
         " You are looking at the FRONT of the card." if doc_type.endswith("_front") else "")
-    return (base + side).strip()
+    return " ".join(x for x in (base + side, SIDE_GUIDANCE.get(doc_type, "")) if x).strip()
 
 
 def _user_prompt(w: int, h: int, doc_type: str | None = None) -> str:

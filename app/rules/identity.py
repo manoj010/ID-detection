@@ -24,6 +24,53 @@ NAME_FIELDS = {
     "mother_name": "mother's name",
 }
 
+_PERSON_FIELDS = {"full_name_en", "full_name_np", "father_name", "mother_name",
+                  "date_of_birth_ad", "date_of_birth_bs", "gender"}
+# Fields a document side never prints. A reader that fills them anyway has read something else
+# (the back of a National ID prints the address where a name would be), so they are ignored.
+NOT_ON_SIDE = {
+    "national_id_back": _PERSON_FIELDS,
+    "drivers_license_back": _PERSON_FIELDS,
+}
+
+_BS_MONTHS = {
+    1: ("बैशाख", "वैशाख", "baisakh", "baishakh", "vaisakh"),
+    2: ("जेठ", "जेष्ठ", "jestha", "jeth"),
+    3: ("असार", "आषाढ", "asar", "ashadh", "asadh"),
+    4: ("साउन", "श्रावण", "shrawan", "saun", "srawan"),
+    5: ("भदौ", "भाद्र", "bhadra", "bhadau"),
+    6: ("असोज", "आश्विन", "ashwin", "asoj", "aswin"),
+    7: ("कात्तिक", "कार्तिक", "kartik", "kattik"),
+    8: ("मंसिर", "मङ्सिर", "मार्ग", "mangsir", "mansir"),
+    9: ("पुस", "पौष", "poush", "push", "paush"),
+    10: ("माघ", "magh"),
+    11: ("फागुन", "फाल्गुन", "falgun", "fagun", "phagun"),
+    12: ("चैत", "चैत्र", "chaitra", "chait"),
+}
+
+_GENDER = {"m": "M", "male": "M", "पुरुष": "M", "f": "F", "female": "F", "महिला": "F", "स्त्री": "F"}
+
+
+# Printed captions a reader sometimes copies instead of the value next to them
+_LABEL_WORDS = {
+    "nationality", "date", "of", "issue", "birth", "full", "name", "names", "sex", "gender", "surname", "given",
+    "father", "fathers", "father's", "mother", "mothers", "mother's", "address", "permanent", "citizenship",
+    "number", "no", "type", "signature", "holder", "holder's", "card", "issuing", "officer", "nin", "cc", "can",
+    "district", "expiry", "national", "identity",
+}
+
+
+def _is_label(value) -> bool:
+    words = re.findall(r"[a-z']+", str(value).lower())
+    return bool(words) and not re.search(r"\d", str(value)) and all(w in _LABEL_WORDS for w in words)
+
+
+def usable(fields: dict | None, doc_type: str | None) -> dict:
+    """The fields this document side can actually carry, without captions copied as values."""
+    drop = NOT_ON_SIDE.get(doc_type or "", set())
+    return {k: v for k, v in (fields or {}).items()
+            if k not in drop and not (isinstance(v, str) and _is_label(v))}
+
 
 def digits(value) -> str:
     """Devanagari digits to ASCII."""
@@ -34,13 +81,28 @@ def norm_number(value) -> str:
     return re.sub(r"[^A-Z0-9]", "", digits(value).upper())
 
 
+def norm_gender(value) -> str:
+    return _GENDER.get(str(value or "").strip().lower(), "")
+
+
 def norm_bs_date(value) -> str:
-    """'२०५८-१०-०४' / '2058/10/4' -> '2058-10-04'. Empty if it does not look like a date."""
-    parts = re.findall(r"\d+", digits(value))
-    if len(parts) != 3 or len(parts[0]) != 4:
+    """'२०५८-१०-०४' / '2058/10/4' / '२०७९ कार्तिक १५' -> 'YYYY-MM-DD'.
+    Empty unless it is a plausible B.S. date for a living person (year 1990-2100 = A.D. 1933 on;
+    month 1-12, day 1-32), which also rejects A.D. dates put in a B.S. field."""
+    text = digits(value).lower()
+    month = next((m for m, names in _BS_MONTHS.items() if any(n in text for n in names)), None)
+    parts = re.findall(r"\d+", text)
+    if month is not None and len(parts) == 2:
+        y, d = (parts if len(parts[0]) == 4 else parts[::-1])
+        m = month
+    elif len(parts) == 3 and len(parts[0]) == 4:
+        y, m, d = parts
+    else:
         return ""
-    y, m, d = parts
-    return f"{y}-{int(m):02d}-{int(d):02d}"
+    y, m, d = int(y), int(m), int(d)
+    if not (1990 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 32):
+        return ""
+    return f"{y}-{m:02d}-{d:02d}"
 
 
 def parse_ad(value) -> date | None:
@@ -92,8 +154,9 @@ def citizenship_number(fields: dict, doc_type: str | None) -> str:
     return n
 
 
-def age_at_photo(fields: dict) -> float | None:
+def age_at_photo(fields: dict, doc_type: str | None = None) -> float | None:
     """Holder's age when the document was issued (≈ when the photo was taken), in years."""
+    fields = usable(fields, doc_type)
     dob = parse_ad(fields.get("date_of_birth_ad"))
     dob_year = dob.year + (dob.timetuple().tm_yday / 366) if dob else approx_ad_year_from_bs(fields.get("date_of_birth_bs"))
     issued = parse_ad(fields.get("issue_date_ad"))
@@ -107,9 +170,10 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
     """Compare the data on two documents. Returns (per-field result, issues)."""
     out: dict = {}
     issues: list[dict] = []
+    a, b = usable(a, a_type), usable(b, b_type)
 
-    def add(code, severity, detail):
-        issues.append({"code": code, "severity": severity, "detail": detail})
+    def add(code, severity, detail, field):
+        issues.append({"code": code, "severity": severity, "detail": detail, "field": field})
 
     def record(key, this, other, status, score=None):
         out[key] = {"this": this, "other": other, "status": status, **({"score": round(score, 2)} if score is not None else {})}
@@ -122,19 +186,20 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
             ok = x == y
             record(key, x, y, "match" if ok else "differs")
             if not ok:
-                add("dob_mismatch", "fail", f"Date of birth ({label}) is {x} here but {y} on the earlier document.")
+                add("dob_mismatch", "fail", f"Date of birth ({label}) is {x} here but {y} on the earlier document.", key)
 
     x, y = citizenship_number(a, a_type), citizenship_number(b, b_type)
     if x and y:
         record("citizenship_number", x, y, "match" if x == y else "differs")
         if x != y:
-            add("citizenship_number_mismatch", "fail", f"Citizenship number is {x} here but {y} on the earlier document.")
+            add("citizenship_number_mismatch", "fail", f"Citizenship number is {x} here but {y} on the earlier document.",
+                "citizenship_number")
 
-    x, y = str(a.get("gender") or "").strip().upper()[:1], str(b.get("gender") or "").strip().upper()[:1]
-    if x in ("M", "F") and y in ("M", "F"):
+    x, y = norm_gender(a.get("gender")), norm_gender(b.get("gender"))
+    if x and y:
         record("gender", x, y, "match" if x == y else "differs")
         if x != y:
-            add("gender_mismatch", "warn", f"Gender is {x} here but {y} on the earlier document.")
+            add("gender_mismatch", "warn", f"Gender is {x} here but {y} on the earlier document.", "gender")
 
     for key, label in NAME_FIELDS.items():
         x, y = a.get(key) or "", b.get(key) or ""
@@ -144,9 +209,9 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
         status = "match" if score >= 0.85 else "variant" if score >= 0.6 else "differs"
         record(key, x, y, status, score)
         if status == "differs":
-            add("name_mismatch", "warn", f"The {label} is '{x}' here but '{y}' on the earlier document.")
+            add("name_mismatch", "warn", f"The {label} is '{x}' here but '{y}' on the earlier document.", key)
         elif status == "variant":
-            add("name_variant", "note", f"The {label} is spelled '{x}' here and '{y}' on the earlier document.")
+            add("name_variant", "note", f"The {label} is spelled '{x}' here and '{y}' on the earlier document.", key)
     return out, issues
 
 

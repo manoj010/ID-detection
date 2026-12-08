@@ -39,10 +39,11 @@ def get_customer(ref: str, db: Session = Depends(get_db)):
 
     docs, embs = [], []
     for c in checks:
-        fields = ((c.docshield or {}).get("fields")) or {}
+        doc_type = c.review_doc_type or c.doc_type_hint
+        fields = rules.usable(((c.docshield or {}).get("fields")) or {}, doc_type)
         docs.append({
             "check_id": c.id,
-            "doc_type": c.review_doc_type or c.doc_type_hint,
+            "doc_type": doc_type,
             "created_at": iso(c.created_at),
             "verdict": c.verdict,
             "flag_reasons": c.flag_reasons or [],

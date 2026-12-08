@@ -180,3 +180,52 @@ def test_customer_view(client, engines):
     m = view["face_similarity"]
     assert m[0][0] == 1.0 and abs(m[0][1] - 0.3) < 0.01 and m[0][2] is None
     assert client.get("/v1/customers/nobody", headers=CLIENT).status_code == 404
+
+
+# ── fixes from the first live run with DocShield ───────────────────────
+
+
+def test_bs_dates_with_month_names_and_impossible_dates():
+    assert r.norm_bs_date("२०७९ कार्तिक १५") == "2079-07-15"
+    assert r.norm_bs_date("15 Kartik 2079") == "2079-07-15"
+    assert r.norm_bs_date("२०३४-९०-२३") == ""   # month 90: misread
+    assert r.norm_bs_date("1978-02-05") == ""   # an A.D. date in the B.S. field
+    assert r.age_at_photo({"date_of_birth_ad": "2002-01-17", "issue_date_bs": "२०७९ कार्तिक १५"}) is not None
+
+
+def test_gender_words():
+    assert r.norm_gender("पुरुष") == "M" and r.norm_gender("Female") == "F"
+    assert r.norm_gender("वंशज") == ""  # citizenship type, not a gender
+
+
+def test_nid_back_cannot_carry_a_name(client, engines):
+    """The NID back prints the address; a name read from it must not be compared."""
+    send(client, engines, NID, face_like(1.0, 1), (1, 1, 1), "national_id_front")
+    back = send(client, engines, {"full_name_en": "Shahid Lakhan", "father_name": "Rural Municipality - 1, Gorkha",
+                                  "citizenship_number": "27-01-75-01234"}, None, (2, 2, 2), "national_id_back")
+    doc = back["rules"]["identity"]["documents"][0]
+    assert set(doc["fields"]) == {"citizenship_number"}
+    assert doc["fields"]["citizenship_number"]["status"] == "match"
+    assert back["flagged"] is False
+
+
+def test_one_issue_per_field_across_earlier_documents(client, engines):
+    send(client, engines, CITIZENSHIP, face_like(1.0, 1), (1, 1, 1), "citizenship_front")
+    send(client, engines, NID, face_like(0.9, 2), (2, 2, 2), "national_id_front")
+    third = send(client, engines, {**PERSON, "full_name_en": "Ramesh Thapa"}, face_like(0.9, 3), (3, 3, 3),
+                 "drivers_license_front")
+    assert codes(third).count("name_mismatch") == 1
+    assert "Ramesh Thapa" in third["rules"]["identity"]["issues"][0]["detail"]
+
+
+def test_docshield_prompt_knows_what_each_side_prints():
+    from app.engines.docshield import _user_prompt
+    back = _user_prompt(100, 100, "national_id_back")
+    assert "CC NUMBER" in back and "does NOT print the holder's name" in back
+    assert "ghost photo" in _user_prompt(100, 100, "national_id_front")
+
+
+def test_captions_copied_as_values_are_ignored():
+    got = r.usable({"father_name": "NATIONALITY", "issue_date_bs": "DATE OF ISSUE", "full_name_en": "Manoj Ale",
+                    "mother_name": "Card Holder's Signature"}, "national_id_front")
+    assert got == {"full_name_en": "Manoj Ale"}

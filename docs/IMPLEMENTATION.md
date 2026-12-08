@@ -378,6 +378,26 @@ its `document_number`.
 Names in different scripts (English on one document, Devanagari on the
 other) are not compared yet; transliteration comes later.
 
+The first live run with DocShield showed where its reading goes wrong, so
+fields are cleaned before any comparison:
+
+- **Fields a side never prints are dropped.** The National ID back prints
+  the address, citizenship type and CC number, but no name, birth date,
+  parents or sex. DocShield had filled the name from the address.
+  `NOT_ON_SIDE` in `app/rules/identity.py` lists these per side, and the
+  prompt now tells DocShield what each NID side prints. It also says that a
+  phone photo of the physical card is normal: before this change, your real
+  NID was called fake at 95–97%, and after it real at 97%.
+- **Captions copied as values are dropped** (e.g. father's name =
+  "NATIONALITY").
+- **B.S. dates must be plausible.** Year 1990–2100, month 1–12, day 1–32.
+  Month names are understood (`२०७९ कार्तिक १५` → 2079-07-15). A misread
+  such as `२०३४-९०-२३` is ignored rather than raising a false `dob_mismatch`.
+- **Gender** accepts पुरुष / महिला / Male / Female; anything else (e.g. the
+  citizenship type वंशज) is ignored.
+- **One issue per code and field**, taken from the most recent document,
+  instead of one per earlier document.
+
 **Face (step 3).** The age in each photo is issue date minus date of birth.
 If only B.S. dates are printed, the year is converted approximately (±1
 year), which is enough for an age. The age gap is the difference between
