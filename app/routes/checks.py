@@ -3,7 +3,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app import storage
@@ -92,6 +92,19 @@ def get_check_image(check_id: str, db: Session = Depends(get_db)):
     if not path.exists():
         raise HTTPException(404, "Image file is missing")
     return FileResponse(path, media_type=check.image_mime)
+
+
+@router.delete("/{check_id}")
+def delete_check(check_id: str, db: Session = Depends(get_db)):
+    check = _get(db, check_id)
+    path = check.image_path
+    db.execute(update(TrainingSample).where(TrainingSample.check_id == check_id).values(check_id=None))
+    db.delete(check)
+    db.commit()
+    # the file may be shared by another check with the same content
+    if not db.scalar(select(Check.id).where(Check.image_path == path)):
+        storage.absolute(path).unlink(missing_ok=True)
+    return {"deleted": True}
 
 
 class ReviewIn(BaseModel):

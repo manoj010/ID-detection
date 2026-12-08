@@ -123,7 +123,7 @@ function renderRules(rules, fields) {
 }
 
 // ── Shared Decision Box (used by Check and Review) ───────────────────────
-function mountDecisionBox(container, c, { onSaved, savedMsg = '' } = {}) {
+function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = {}) {
   const r = c.review || {}
   const reviewed = r.status === 'reviewed'
   const docType = r.doc_type || c.doc_type_hint || c.docuguard?.judged_as || ''
@@ -146,16 +146,19 @@ function mountDecisionBox(container, c, { onSaved, savedMsg = '' } = {}) {
       <div class="decision-actions">
         <button type="button" class="btn-real" data-label="real">Save as Real</button>
         <button type="button" class="btn-fake" data-label="fake">Save as Fake</button>
+        ${onDeleted ? '<button type="button" class="danger" data-delete>Delete</button>' : ''}
       </div>
       <p class="muted" style="width:100%;margin:0">Saving adds this image to the training set with your label${r.training_sample_id ? ' (already in the set; saving updates its label)' : ''}.</p>
     </form>`
 
   const form = $('.decision-form', container)
   const feedback = $('.decision-feedback', form)
-  const buttons = $$('button[data-label]', form)
+  const buttons = $$('button[data-label], button[data-delete]', form)
+  const labelButtons = $$('button[data-label]', form)
+  const delBtn = $('button[data-delete]', form)
   form.addEventListener('submit', (e) => e.preventDefault())
 
-  buttons.forEach((btn) => btn.addEventListener('click', async () => {
+  labelButtons.forEach((btn) => btn.addEventListener('click', async () => {
     const label = btn.dataset.label
     const fd = new FormData(form)
     const body = {
@@ -170,13 +173,26 @@ function mountDecisionBox(container, c, { onSaved, savedMsg = '' } = {}) {
     try {
       const updated = await postJson(`/v1/checks/${c.id}/review`, body)
       const msg = `✓ Saved as ${label} (in training set)`
-      mountDecisionBox(container, updated, { onSaved, savedMsg: msg })
+      mountDecisionBox(container, updated, { onSaved, onDeleted, savedMsg: msg })
       await onSaved?.(updated)
     } catch (err) {
       buttons.forEach((b) => { b.disabled = false })
       if (feedback) { feedback.className = 'decision-feedback err'; feedback.textContent = `Save failed: ${err.message}` }
     }
   }))
+
+  delBtn?.addEventListener('click', async () => {
+    if (!confirm('Delete this check? Any training sample already saved from it will be kept.')) return
+    buttons.forEach((b) => { b.disabled = true })
+    if (feedback) { feedback.className = 'decision-feedback muted'; feedback.textContent = 'Deleting…' }
+    try {
+      await api(`/v1/checks/${c.id}`, { method: 'DELETE' })
+      await onDeleted?.(c)
+    } catch (err) {
+      buttons.forEach((b) => { b.disabled = false })
+      if (feedback) { feedback.className = 'decision-feedback err'; feedback.textContent = `Delete failed: ${err.message}` }
+    }
+  })
 }
 
 // ── Check tab ───────────────────────────────────────────────────────────
@@ -225,6 +241,10 @@ async function openReview(id) {
     onSaved: async () => {
       await loadReview()
       $(`#review-list li[data-id="${id}"]`)?.classList.add('sel')
+    },
+    onDeleted: async () => {
+      $('#review-detail').innerHTML = '<p class="muted">Check deleted. Pick another check on the left.</p>'
+      await loadReview()
     },
   })
 }

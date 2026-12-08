@@ -85,3 +85,23 @@ def test_combine_rules():
     assert combine(fake, None, real, None)[:3] == ("suspected_fake", True, ["docshield_fake"])
     assert combine(None, "x", None, "y")[0] == "inconclusive"
     assert combine(None, None, None, None)[0] == "inconclusive"
+
+
+def test_delete_check_removes_record_and_unshared_image_only(client):
+    c1 = upload_check(client, color=(10, 20, 30)).json()
+    c2 = upload_check(client, color=(10, 20, 30)).json()  # identical bytes -> shared upload file
+    c3 = upload_check(client, color=(40, 50, 60)).json()
+    sample_id = client.post(f"/v1/checks/{c3['id']}/review", headers=ADMIN,
+                            json={"label": "real", "doc_type": "passport"}).json()["review"]["training_sample_id"]
+
+    # Deleting c3 removes its check + upload image, but keeps its training sample
+    res = client.delete(f"/v1/checks/{c3['id']}", headers=ADMIN)
+    assert res.status_code == 200 and res.json() == {"deleted": True}
+    assert client.get(f"/v1/checks/{c3['id']}", headers=ADMIN).status_code == 404
+    assert client.get(f"/v1/training/samples/{sample_id}/image", headers=ADMIN).status_code == 200
+
+    # Deleting c1 keeps the shared upload image while c2 still references it
+    assert client.delete(f"/v1/checks/{c1['id']}", headers=ADMIN).status_code == 200
+    assert client.get(c2["image"]["url"], headers=CLIENT).status_code == 200
+    assert client.delete(f"/v1/checks/{c2['id']}", headers=ADMIN).status_code == 200
+    assert client.delete("/v1/checks/missing", headers=ADMIN).status_code == 404
