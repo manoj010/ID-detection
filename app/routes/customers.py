@@ -1,0 +1,60 @@
+"""A customer's documents side by side (customer = external_ref)."""
+
+from typing import Optional
+
+import numpy as np
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import Check
+from app.rules import identity as rules
+from app.services.checks import iso
+from app.services.faces import from_blob
+
+router = APIRouter(prefix="/v1/customers", tags=["customers"])
+
+KEY_FIELDS = ["full_name_en", "full_name_np", "date_of_birth_ad", "date_of_birth_bs", "father_name",
+              "mother_name", "citizenship_number", "document_number", "issue_date_ad", "issue_date_bs", "gender"]
+
+
+@router.get("")
+def list_customers(q: Optional[str] = None, limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    stmt = (select(Check.external_ref, func.count(Check.id), func.max(Check.created_at),
+                   func.sum(case((Check.flagged.is_(True), 1), else_=0)))
+            .where(Check.external_ref.is_not(None)).group_by(Check.external_ref))
+    if q:
+        stmt = stmt.where(Check.external_ref.contains(q.strip()))
+    rows = db.execute(stmt.order_by(func.max(Check.created_at).desc()).limit(limit)).all()
+    return {"items": [{"external_ref": r, "documents": n, "flagged": int(f or 0), "last_at": iso(last)}
+                      for r, n, last, f in rows]}
+
+
+@router.get("/{ref}")
+def get_customer(ref: str, db: Session = Depends(get_db)):
+    checks = db.scalars(select(Check).where(Check.external_ref == ref).order_by(Check.created_at.asc())).all()
+    if not checks:
+        raise HTTPException(404, "No documents for this customer")
+
+    docs, embs = [], []
+    for c in checks:
+        fields = ((c.docshield or {}).get("fields")) or {}
+        docs.append({
+            "check_id": c.id,
+            "doc_type": c.review_doc_type or c.doc_type_hint,
+            "created_at": iso(c.created_at),
+            "verdict": c.verdict,
+            "flag_reasons": c.flag_reasons or [],
+            "review": c.review_label,
+            "image_url": f"/v1/checks/{c.id}/image",
+            "face_url": f"/v1/checks/{c.id}/face" if c.face_crop_path else None,
+            "age_at_photo": rules.age_at_photo(fields),
+            "fields": {k: fields.get(k) for k in KEY_FIELDS if fields.get(k)},
+            "identity_issues": ((c.rules or {}).get("identity") or {}).get("issues", []),
+        })
+        embs.append(from_blob(c.face_embedding))
+
+    # Face similarity between every pair of documents (null where a document has no face)
+    matrix = [[None if a is None or b is None else round(float(np.dot(a, b)), 3) for b in embs] for a in embs]
+    return {"external_ref": ref, "documents": docs, "face_similarity": matrix}

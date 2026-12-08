@@ -71,6 +71,9 @@ tampering → `suspected_fake`), **warn** (needs a person → `inconclusive`),
 | `mrz_not_read`, `mrz_unreadable`, `foreign_document` | note | Passport MRZ not read, lines the wrong length, MRZ nationality not NPL |
 | `ghost_photo_mismatch` | warn | NID / passport ghost photo does not match the main photo (section 11) |
 | `face_not_found`, `face_too_small`, `face_unavailable` | note | No usable photo found, or the face engine did not run (section 11) |
+| `dob_mismatch`, `citizenship_number_mismatch`, `face_mismatch`, `same_face_different_identity` | fail (`face_mismatch` only for recent photos) | Clash with the same customer's earlier document (section 11) |
+| `gender_mismatch`, `name_mismatch`, `face_weak_match`, `citizenship_number_other_customer`, `face_on_other_customer` | warn | Needs a person (section 11) |
+| `name_variant`, `face_weak_match_age_gap` | note | Spelling variant; weak face match across 10+ years |
 
 The MRZ text comes from DocShield (no OCR engine is installed yet). The check
 digits are computed in code, so a model that misreads or invents MRZ lines
@@ -138,7 +141,7 @@ treat DocuGuard results on Nepali documents as weak.
 
 | Table | Purpose / key columns |
 |---|---|
-| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `rules` (json), `phash`, `face_embedding` (blob, 512 float32), `face_crop_path`, `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
+| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `rules` (json), `phash`, `face_embedding` (blob, 512 float32), `face_crop_path`, `citizenship_no` (indexed), `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
 | `training_samples` | `id`, `doc_type`, `doc_slug`, `label` (real/fake), `fraud_type`, `image_path`, `image_sha256`, `width`, `height`, `source` (review/admin), `check_id` (unique, nullable), `created_by`, `created_at` |
 | `training_runs` | `id`, `status` (running/completed/failed), `stage`, `doc_type`, `arch`, `epochs`, `batch_size`, `learning_rate`, `device`, `progress`, `current_task`, `history` (json), `error`, `started_at`, `finished_at` |
 | `trained_models` | `id`, `stage` (doc_type/binary/fraud_type), `doc_slug` (null for doc_type), `arch`, `path`, `label_map` (json), `val_acc`, `num_samples`, `run_id`, `active`, `activation_note`, `created_at`. At most one active row per (stage, doc_slug). |
@@ -158,6 +161,8 @@ All routes under `/v1`, JSON responses, `X-API-Key` header when `API_KEY` is set
 | `GET /v1/checks/{id}` | one check |
 | `GET /v1/checks/{id}/image` | the stored image |
 | `GET /v1/checks/{id}/face` | the photo cropped from the document (section 11) |
+| `GET /v1/customers?q=` | customers (`external_ref`) with document and flag counts |
+| `GET /v1/customers/{ref}` | one customer's documents side by side, with a face-similarity matrix |
 | `GET /v1/checks` | list; filters `flagged`, `review_status`, `doc_type`, `external_ref`; paged |
 | `POST /v1/checks/{id}/review` | staff decision → training sample |
 | `GET /v1/training/samples` | list samples + per-doc-type summary and readiness |
@@ -210,6 +215,8 @@ Plain HTML + JS served by the API (no build step).
 3. **Training**: dataset summary per doc type with readiness, admin upload of
    labelled images, start a run, live progress, run history.
 4. **Models**: trained versions per slot, activate / deactivate.
+5. **Customers**: one customer's documents side by side: photos, key fields,
+   face similarity between every pair, identity issues (section 11).
 
 ## 7. Repository layout
 
@@ -228,10 +235,12 @@ app/
     face.py          InsightFace detector + embeddings (lazy-loaded)
   services/
     faces.py         photo on the document, ghost-photo check, face crop
+    identity.py      same customer across documents; other customers
     checks.py        run engines, combine verdict, review → sample
     training.py      dataset rules + background trainer (from final-project)
     registry.py      active model lookup in MySQL
-  routes/            health, checks, training, models
+  rules/             mrz.py, fields.py, identity.py (pure checks)
+  routes/            health, checks, customers, training, models
 ui/                  index.html, app.js, styles.css
 tests/               pytest (SQLite in memory, engines faked)
 storage/             uploads/, samples/, models/, faces/, insightface/   (gitignored)
@@ -304,11 +313,12 @@ production; testing is fine.
 | Step | What | Status |
 |---|---|---|
 | 1 | Find the photo on each ID, store its embedding and a face crop, ghost-photo check | built |
-| 2 | Cross-document data matching per `external_ref` (name, DOB, parents, citizenship no.) | next |
-| 3 | Face comparison between a customer's documents, with an age-gap-aware threshold | |
-| 4 | Customer gallery: approved documents become extra reference faces | |
-| 5 | Selfie upload + InsightFace RGB liveness add-on | |
-| 6 | Same face on another customer's document; threshold tuning from staff decisions | |
+| 2 | Cross-document data matching per `external_ref` (name, DOB, parents, citizenship no.) | built |
+| 3 | Face comparison between a customer's documents, with an age-gap-aware threshold | built |
+| 4 | Customer gallery: every earlier document not reviewed as fake is a reference; the best match decides | built |
+| 5 | Selfie upload + InsightFace RGB liveness add-on | next |
+| 6 | Same face / citizenship number on another customer's document | built |
+| 7 | Threshold tuning from staff decisions | needs reviewed data |
 
 ### Step 1 — photo on the document
 
@@ -338,29 +348,78 @@ scored 0.73 between main photo and ghost. A real, faded NID scored 0.17
 between its photo and ghost. Two different people scored −0.06. Hence the low
 ghost threshold (0.05). It is tuned as reviewed cards come in.
 
-### Step 2 — cross-document data (next)
+### Steps 2–4 — the same customer across documents and years
 
-Documents are compared with the customer's earlier checks (same
-`external_ref`). The fields come from DocShield: full name, date of birth,
-father's / mother's name, and citizenship number. The NID prints the
-citizenship number on some cards. Names are compared after normalising case,
-spacing and transliteration. A clash on a field that cannot change (date of
-birth, citizenship number) is a fail; a name difference is a warn.
+Code: `app/rules/identity.py` (pure comparisons) and
+`app/services/identity.py` (database lookups). The result is in
+`rules.identity`, which holds:
 
-### Step 3 — face across documents and years
+- one entry per earlier document, with a field-by-field and face comparison;
+- `best_face`;
+- `other_customers`;
+- `issues`.
 
-The age at each photo comes from the date of birth and each document's issue
-date. The match threshold drops as the age gap grows. Across a large gap
-(e.g. citizenship photo at 16, NID at 30) a weak match with matching data is
-only a note:
+A new document is compared with up to 20 earlier checks of the same
+`external_ref`. Checks staff reviewed as fake are left out. With no
+`external_ref` there is nothing to compare with, but the other-customer
+checks still run.
 
-| Data | Face | Age gap | Result |
+**Data (step 2).** DocShield now also reads `father_name`, `mother_name` and
+`citizenship_number`. On a citizenship certificate the citizenship number is
+its `document_number`.
+
+| Field | How it is compared | Clash |
+|---|---|---|
+| Date of birth A.D. / B.S. | exact; B.S. normalised (Devanagari digits, separators), not converted | `dob_mismatch` fail |
+| Citizenship number | letters and digits only | `citizenship_number_mismatch` fail |
+| Gender | M / F | `gender_mismatch` warn |
+| Name, Nepali name, father's, mother's name | same script only; lower-case, word order ignored, common romanisation variants folded (aa→a, ee→i, sh→s …); similarity ≥ 0.85 match, ≥ 0.6 variant | `name_mismatch` warn, `name_variant` note |
+
+Names in different scripts (English on one document, Devanagari on the
+other) are not compared yet; transliteration comes later.
+
+**Face (step 3).** The age in each photo is issue date minus date of birth.
+If only B.S. dates are printed, the year is converted approximately (±1
+year), which is enough for an age. The age gap is the difference between
+the two documents' ages.
+
+| Similarity | Age gap < 10 y | Age gap ≥ 10 y | Gap unknown |
 |---|---|---|---|
-| matches | matches | any | pass |
-| matches | weak | large | note |
-| matches | weak | small | warn |
-| matches | clearly different | small | fail |
-| differs | same face | any | fail (same person, different identity) |
+| ≥ 0.35 (≥ 0.25 when ≥ 10 y apart) | match | match | match |
+| between | `face_weak_match` warn | `face_weak_match_age_gap` note | `face_weak_match` warn |
+| < 0.12 | `face_mismatch` fail | `face_mismatch` warn | `face_mismatch` warn |
+
+A face match combined with a data clash raises
+`same_face_different_identity`, a fail.
+
+**Gallery (step 4).** All earlier documents are references, and the best
+face match decides. So an old, faded citizenship photo raises nothing once a
+recent NID matches. Data clashes are reported from every document.
+
+**Other customers (step 6).**
+- The same citizenship number on another customer's document raises
+  `citizenship_number_other_customer` (warn). It uses the indexed
+  `checks.citizenship_no` column.
+- The same face (similarity ≥ 0.5) on another customer's document raises
+  `face_on_other_customer` (warn). The identical file is skipped here because
+  `duplicate_image` already reports it.
+- Faces are compared by a linear scan of all stored embeddings. That is fine
+  for tens of thousands of checks; a vector index can replace it later.
+
+**Customer view.**
+- `GET /v1/customers?q=` lists customers (`external_ref`) with document and
+  flag counts.
+- `GET /v1/customers/{ref}` returns their documents in date order, each with
+  its photo crop, age in the photo and key fields, plus a face-similarity
+  matrix.
+- The UI's **Customers** tab shows the documents side by side.
+
+Live check with the real model:
+- the same card rescaled and recompressed scored 0.98;
+- two different people scored −0.06 to −0.08.
+
+The thresholds are starting values to be tuned on reviewed Nepali documents
+(step 7).
 
 ### Configuration
 
@@ -372,6 +431,11 @@ only a note:
 | `FACE_DET_SIZE` | `1024` | detector input size; 1024 finds faded ghost photos that 640 misses |
 | `FACE_DET_THRESH` | `0.5` | detector confidence |
 | `FACE_GHOST_MIN_SIMILARITY` | `0.05` | below this the ghost photo is a mismatch |
+| `FACE_MATCH_THRESHOLD` | `0.35` | same person, photos under 10 years apart |
+| `FACE_MATCH_THRESHOLD_AGED` | `0.25` | same person, photos 10+ years apart |
+| `FACE_LARGE_AGE_GAP_YEARS` | `10` | what counts as years apart |
+| `FACE_DIFFERENT_THRESHOLD` | `0.12` | below: clearly a different person |
+| `FACE_OTHER_CUSTOMER_THRESHOLD` | `0.5` | same face reported on another customer's document |
 
 GPU: install `onnxruntime-gpu` in place of `onnxruntime`; InsightFace picks
 CUDA automatically.

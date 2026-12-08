@@ -72,13 +72,19 @@ def fake_face(bbox=(10, 2, 50, 38), score=0.9, seed=1):
 
 
 class FakeFace:
+    """By default each distinct image shows a different person (the same image, the same
+    person); set .faces to control it."""
+
     def __init__(self):
-        self.faces = [fake_face()]
+        self.faces = None
         self.error = None
 
     def detect(self, image):
         if self.error:
             raise RuntimeError(self.error)
+        if self.faces is None:
+            import hashlib
+            return [fake_face(seed=int(hashlib.sha256(image.tobytes()).hexdigest()[:8], 16))]
         return sorted(self.faces, key=lambda f: f.area, reverse=True)
 
     def status(self):

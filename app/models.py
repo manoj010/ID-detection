@@ -47,6 +47,8 @@ class Check(Base):
     # Stage 3: the document photo's ArcFace embedding (512 float32) and a crop of it
     face_embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
     face_crop_path: Mapped[str | None] = mapped_column(String(512))
+    # Normalised citizenship number read from the document, to find it on other customers' documents
+    citizenship_no: Mapped[str | None] = mapped_column(String(32), index=True)
 
     review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     review_label: Mapped[str | None] = mapped_column(String(8))

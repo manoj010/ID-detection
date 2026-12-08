@@ -64,3 +64,6 @@ pre { background: #f2f4f7; padding: 6px 8px; border-radius: 6px; font-size: 12px
 .face-row { display: flex; gap: 12px; align-items: flex-start; }
 .face-crop { width: 96px; height: auto; border-radius: 6px; border: 1px solid #ddd; }
 .face-row p { margin: 0 0 6px; }
+.idn-doc { border-top: 1px solid #eee; padding-top: 8px; margin-top: 8px; }
+.cust-table th { vertical-align: top; text-align: left; font-weight: normal; }
+.cust-table .face-crop { width: 80px; display: block; margin-bottom: 4px; }

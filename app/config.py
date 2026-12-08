@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     face_det_thresh: float = 0.5
     # Cosine similarity below which a card's ghost photo does not match its main photo
     face_ghost_min_similarity: float = 0.05
+    # Comparing a customer's documents (cosine similarity of the two photos)
+    face_match_threshold: float = 0.35       # at or above: same person
+    face_match_threshold_aged: float = 0.25  # same, when the photos are years apart
+    face_large_age_gap_years: float = 10
+    face_different_threshold: float = 0.12   # below: clearly a different person
+    # At or above this, a face on another customer's document is reported
+    face_other_customer_threshold: float = 0.5
 
     @field_validator("storage_dir", "builtin_models_dir", "face_models_dir")
     @classmethod

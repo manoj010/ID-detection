@@ -25,7 +25,7 @@ def test_photo_found_stores_embedding_and_crop(client, engines):
     with session_factory()() as db:
         emb = from_blob(db.get(Check, body["id"]).face_embedding)
     assert emb.shape == (512,)
-    assert np.allclose(emb, engines.face.faces[0].embedding)
+    assert abs(float(np.linalg.norm(emb)) - 1) < 1e-4
 
 
 def test_no_face_on_photo_side_is_a_note_only(client, engines):

@@ -10,7 +10,7 @@ from app.auth import require_key
 from app.config import ROOT, get_settings
 from app.db import init_engine, session_factory
 from app.engines import get_engines
-from app.routes import checks, models, training
+from app.routes import checks, customers, models, training
 from app.services.checks import DOC_TYPES
 from app.services.training import fail_interrupted_runs
 
@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
               description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline) + faces (InsightFace).")
-for router in (checks.router, training.router, models.router):
+for router in (checks.router, customers.router, training.router, models.router):
     app.include_router(router, dependencies=[Depends(require_key)])
 app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
 

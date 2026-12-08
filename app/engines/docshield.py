@@ -53,7 +53,7 @@ DOC_GUIDANCE = {
 FIELD_KEYS = [
     "document_kind", "full_name_en", "full_name_np", "date_of_birth_ad", "date_of_birth_bs",
     "document_number", "issue_date_ad", "issue_date_bs", "expiry_date_ad", "issuing_authority",
-    "gender", "nationality",
+    "gender", "nationality", "father_name", "mother_name", "citizenship_number",
 ]
 
 
@@ -78,7 +78,10 @@ def _user_prompt(w: int, h: int, doc_type: str | None = None) -> str:
         "Also return fields: the values printed on the document, copied exactly. Use an empty string for anything "
         "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
         "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
-        "(for example 'Nepal citizenship certificate, front'). mrz_lines lists the machine-readable lines "
+        "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
+        "as printed (in English if printed in both scripts). citizenship_number is the citizenship certificate "
+        "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
+        "a National ID or licence may also print it. mrz_lines lists the machine-readable lines "
         "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
     )
 

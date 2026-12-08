@@ -34,7 +34,7 @@ async function imgUrl(path) {
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-const loaders = { review: loadReview, training: loadTraining, models: loadModels }
+const loaders = { review: loadReview, customers: loadCustomers, training: loadTraining, models: loadModels }
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
@@ -87,6 +87,7 @@ async function renderCheck(c) {
       </div>
       ${renderRules(c.rules, ds?.fields)}
       ${renderFace(c.rules?.face, faceSrc)}
+      ${renderIdentity(c.rules?.identity, c.external_ref)}
     </div>
   </div>`
 }
@@ -121,6 +122,34 @@ const FIELD_LABELS = {
   date_of_birth_ad: 'Birth date A.D.', date_of_birth_bs: 'Birth date B.S.', document_number: 'Number',
   issue_date_ad: 'Issued A.D.', issue_date_bs: 'Issued B.S.', expiry_date_ad: 'Expires A.D.',
   issuing_authority: 'Issued by', gender: 'Gender', nationality: 'Nationality',
+  father_name: "Father's name", mother_name: "Mother's name", citizenship_number: 'Citizenship no.',
+}
+const STATUS_BADGE = { match: 'real', variant: 'pending', weak: 'pending', differs: 'fake', different: 'fake' }
+const issueList = (issues) => (issues?.length
+  ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : '')
+
+function renderIdentity(idn, ref) {
+  if (!idn) return ''
+  const others = idn.other_customers || {}
+  const docs = idn.documents || []
+  const docHtml = docs.map((d) => {
+    const rows = Object.entries(d.fields || {}).map(([k, f]) =>
+      `<tr><td class="muted">${FIELD_LABELS[k] || k}</td><td>${esc(f.this)}</td><td>${esc(f.other)}</td><td><span class="badge b-${STATUS_BADGE[f.status]}">${f.status}</span></td></tr>`).join('')
+    const face = d.face ? `<p>Face: <span class="badge b-${STATUS_BADGE[d.face.status]}">${d.face.status}</span> similarity ${d.face.similarity.toFixed(2)}
+      · photos ${d.face.age_gap != null ? d.face.age_gap + ' years apart' : 'an unknown time apart'}</p>` : ''
+    return `<div class="idn-doc"><strong>vs ${esc(d.doc_type || 'document')}</strong> <span class="muted">${when(d.created_at)}${d.review ? ' · reviewed ' + esc(d.review) : ''}</span>
+      ${rows ? `<table><tr><th></th><th>This</th><th>Earlier</th><th></th></tr>${rows}</table>` : '<p class="muted">No data to compare.</p>'}${face}</div>`
+  }).join('')
+  return `
+    <div class="engine">
+      <h3>5 · Same person?</h3>
+      ${issueList(idn.issues)}
+      <p class="muted">${ref ? `Compared with ${docs.length} earlier document${docs.length === 1 ? '' : 's'} of ${esc(ref)}` : 'No external ref, so no earlier documents to compare with'}
+        ${idn.age_at_photo != null ? ` · holder about ${idn.age_at_photo} years old in this photo` : ''}${idn.citizenship_number ? ` · citizenship no. ${esc(idn.citizenship_number)}` : ''}</p>
+      ${docHtml}
+      ${others.citizenship_number ? `<p class="err">Citizenship number also sent for: ${others.citizenship_number.map((h) => esc(h.external_ref || 'no ref')).join(', ')}</p>` : ''}
+      ${others.face ? `<p class="err">Same face on: ${others.face.map((h) => `${esc(h.external_ref || 'no ref')} (${h.similarity.toFixed(2)})`).join(', ')}</p>` : ''}
+    </div>`
 }
 
 function renderRules(rules, fields) {
@@ -244,6 +273,46 @@ $('#reviewer-name').value = localStorage.getItem('id-verify-reviewer') || ''
 $('#reviewer-name').addEventListener('change', (e) => localStorage.setItem('id-verify-reviewer', e.target.value))
 $('#review-filter').addEventListener('change', loadReview)
 $('#review-refresh').addEventListener('click', loadReview)
+
+// ── Customers ───────────────────────────────────────────────────────────
+async function loadCustomers() {
+  const q = $('#customer-q').value.trim()
+  try {
+    const { items } = await api(`/v1/customers${q ? '?q=' + encodeURIComponent(q) : ''}`)
+    $('#customer-list').innerHTML = items.length ? items.map((c) => `
+      <li data-ref="${esc(c.external_ref)}">
+        <div><b>${esc(c.external_ref)}</b></div>
+        <div class="muted">${c.documents} document${c.documents === 1 ? '' : 's'}${c.flagged ? ` · <span class="err">${c.flagged} flagged</span>` : ''} · ${when(c.last_at)}</div>
+      </li>`).join('') : '<li class="muted">No customers yet. Send checks with an external ref.</li>'
+    $$('#customer-list li[data-ref]').forEach((li) => li.addEventListener('click', () => openCustomer(li.dataset.ref)))
+  } catch (err) { $('#customer-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
+}
+
+async function openCustomer(ref) {
+  $$('#customer-list li').forEach((li) => li.classList.toggle('sel', li.dataset.ref === ref))
+  const v = await api(`/v1/customers/${encodeURIComponent(ref)}`)
+  const docs = v.documents
+  const faces = await Promise.all(docs.map((d) => (d.face_url ? imgUrl(d.face_url) : '')))
+  const keys = Object.keys(FIELD_LABELS).filter((k) => docs.some((d) => d.fields[k]))
+  const cell = (s) => (s == null ? '<td class="muted">–</td>'
+    : `<td><span class="badge b-${s >= 0.35 ? 'real' : s >= 0.12 ? 'pending' : 'fake'}">${s.toFixed(2)}</span></td>`)
+  $('#customer-detail').innerHTML = `
+    <div class="card">
+      <h2>${esc(ref)}</h2>
+      <table class="cust-table">
+        <tr><th></th>${docs.map((d, i) => `<th>${faces[i] ? `<img class="face-crop" src="${faces[i]}" alt="" />` : '<span class="muted">no face</span>'}
+          <div>${esc(d.doc_type || 'document')}</div><span class="badge b-${d.verdict}">${LABELS[d.verdict]}</span>
+          <div class="muted">${when(d.created_at)}${d.age_at_photo != null ? ` · age ~${Math.round(d.age_at_photo)}` : ''}</div></th>`).join('')}</tr>
+        ${keys.map((k) => `<tr><td class="muted">${FIELD_LABELS[k]}</td>${docs.map((d) => `<td>${esc(d.fields[k] || '')}</td>`).join('')}</tr>`).join('')}
+      </table>
+      <h3>Face similarity</h3>
+      <table><tr><th></th>${docs.map((d) => `<th>${esc(d.doc_type || '')}</th>`).join('')}</tr>
+        ${v.face_similarity.map((row, i) => `<tr><td class="muted">${esc(docs[i].doc_type || '')}</td>${row.map(cell).join('')}</tr>`).join('')}</table>
+      <p class="muted">0.35 or more: same person. 0.25 is enough for photos 10+ years apart. Under 0.12: clearly different.</p>
+      ${docs.map((d) => (d.identity_issues.length ? `<p><b>${esc(d.doc_type || '')}</b></p>${issueList(d.identity_issues)}` : '')).join('')}
+    </div>`
+}
+$('#customer-refresh').addEventListener('click', loadCustomers)
 
 async function loadReview() {
   const f = $('#review-filter').value

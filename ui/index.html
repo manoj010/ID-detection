@@ -12,6 +12,7 @@
     <nav>
       <button data-tab="check" class="active">Check</button>
       <button data-tab="review">Review</button>
+      <button data-tab="customers">Customers</button>
       <button data-tab="training">Training</button>
       <button data-tab="models">Models</button>
     </nav>
@@ -45,6 +46,18 @@
       <div class="split">
         <ul id="review-list" class="list"></ul>
         <div id="review-detail"><p class="muted">Pick a check on the left.</p></div>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS: one customer's documents side by side -->
+    <section id="tab-customers" class="tab">
+      <div class="card row-form">
+        <label>Find customer (external ref) <input id="customer-q" placeholder="part of the ref" /></label>
+        <button id="customer-refresh" type="button">Search</button>
+      </div>
+      <div class="split">
+        <ul id="customer-list" class="list"></ul>
+        <div id="customer-detail"><p class="muted">Pick a customer on the left.</p></div>
       </div>
     </section>
 
