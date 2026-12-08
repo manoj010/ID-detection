@@ -66,8 +66,43 @@ async function renderCheck(c) {
         <table><tr><th>Stage</th><th>Result</th><th>Conf.</th><th>Model</th></tr>
         ${stage('Doc type', dg.doc_type)}${stage('Real / fake', dg.binary)}${stage('Fraud type', dg.fraud_type)}</table>` : ''}
       </div>
+      ${renderRules(c.rules, ds?.fields)}
     </div>
   </div>`
+}
+
+const SEV = { fail: 'fake', warn: 'pending', note: 'reviewed' }
+const FIELD_LABELS = {
+  document_kind: 'Document', full_name_en: 'Name (English)', full_name_np: 'Name (Nepali)',
+  date_of_birth_ad: 'Birth date A.D.', date_of_birth_bs: 'Birth date B.S.', document_number: 'Number',
+  issue_date_ad: 'Issued A.D.', issue_date_bs: 'Issued B.S.', expiry_date_ad: 'Expires A.D.',
+  issuing_authority: 'Issued by', gender: 'Gender', nationality: 'Nationality',
+}
+
+function renderRules(rules, fields) {
+  if (!rules) return ''
+  const dup = rules.duplicates || { matches: [] }
+  const mrz = rules.fields?.mrz
+  const issues = rules.fields?.issues || []
+  const dupHtml = dup.matches.length
+    ? `<ul>${dup.matches.map((m) => `<li>${m.exact ? 'Same file' : `Near-identical (distance ${m.distance})`} as check
+        <code>${esc(m.check_id.slice(0, 8))}</code> ${m.external_ref ? 'ref ' + esc(m.external_ref) : 'no ref'}
+        ${m.other_customer ? '<b>· another customer</b>' : '· same customer'} · ${when(m.created_at)}</li>`).join('')}</ul>`
+    : '<p class="muted">No earlier upload of this image.</p>'
+  const mrzHtml = !mrz ? '<p class="muted">Needs DocShield to read the document.</p>'
+    : mrz.status === 'not_found' ? '<p class="muted">No machine-readable lines.</p>'
+    : `<p><span class="badge b-${mrz.status === 'pass' ? 'real' : mrz.status === 'fail' ? 'fake' : 'pending'}">${mrz.status}</span>
+       ${mrz.format || ''} ${mrz.checks ? Object.entries(mrz.checks).map(([k, ok]) => `${ok ? '✓' : '✗'} ${k.replace('_', ' ')}`).join(' · ') : esc(mrz.detail || '')}</p>
+       ${mrz.lines ? `<pre>${mrz.lines.map(esc).join('\n')}</pre>` : ''}`
+  const shown = fields ? Object.entries(FIELD_LABELS).filter(([k]) => fields[k]) : []
+  return `
+    <div class="engine">
+      <h3>3 · Rule checks</h3>
+      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : ''}
+      <strong>Duplicates</strong>${dupHtml}
+      <strong>Machine-readable zone</strong>${mrzHtml}
+      ${shown.length ? `<strong>Read from the document</strong><table>${shown.map(([k, l]) => `<tr><td class="muted">${l}</td><td>${esc(fields[k])}</td></tr>`).join('')}</table>` : ''}
+    </div>`
 }
 
 // ── Check tab ───────────────────────────────────────────────────────────
@@ -160,10 +195,13 @@ async function loadTraining() {
 
 function renderRuns(runs) {
   $('#runs').innerHTML = runs.length ? `<div class="card"><h2>Training runs</h2>${runs.slice(0, 5).map((r) => {
-    const last = r.history[r.history.length - 1]
+    const epochs = r.history.filter((h) => h.epoch)
+    const last = epochs[epochs.length - 1]
+    const decisions = r.history.filter((h) => h.model_id)
     return `<div><b>${esc(r.stage)}</b> ${r.doc_type ? esc(r.doc_type) : ''} · <span class="badge b-${r.status === 'completed' ? 'real' : r.status === 'failed' ? 'fake' : 'pending'}">${r.status}</span>
       · ${r.tasks_completed}/${r.tasks_total} models · ${esc(r.current_task || '')} ${last ? `· epoch ${last.epoch}/${last.epochs}, val acc ${pct(last.val_acc)}` : ''}
       <span class="muted">${when(r.started_at)}</span>
+      ${decisions.map((d) => `<div class="${d.activated ? '' : 'muted'}">${esc(d.task)}: ${esc(d.note)}</div>`).join('')}
       ${r.status === 'running' ? `<div class="progress"><div style="width:${r.progress}%"></div></div>` : ''}
       ${r.error ? `<div class="err">${esc(r.error)}</div>` : ''}</div>`
   }).join('<hr>')}</div>` : ''
@@ -195,8 +233,8 @@ async function loadModels() {
     const { builtin, trained } = await api('/v1/models')
     $('#models').innerHTML = `
       <div class="card"><h2>Trained versions</h2>
-      ${trained.length ? `<table><tr><th>Stage</th><th>Doc type</th><th>Val acc</th><th>Samples</th><th>Created</th><th></th></tr>
-      ${trained.map((m) => `<tr><td>${m.stage}</td><td>${esc(m.doc_type || '–')}</td><td>${pct(m.val_acc)}</td><td>${m.num_samples}</td><td>${when(m.created_at)}</td>
+      ${trained.length ? `<table><tr><th>Stage</th><th>Doc type</th><th>Val acc</th><th>Samples</th><th>Created</th><th>Why</th><th></th></tr>
+      ${trained.map((m) => `<tr><td>${m.stage}</td><td>${esc(m.doc_type || '–')}</td><td>${pct(m.val_acc)}</td><td>${m.num_samples}</td><td>${when(m.created_at)}</td><td class="muted">${esc(m.activation_note || '')}</td>
         <td>${m.active ? `<span class="badge b-real">active</span> <button class="danger" data-off="${m.id}">Use built-in</button>` : `<button class="secondary" data-on="${m.id}">Activate</button>`}</td></tr>`).join('')}</table>`
         : '<p class="muted">No trained models yet. Every training run adds a version here; the newest becomes active.</p>'}
       </div>

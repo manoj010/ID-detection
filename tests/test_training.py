@@ -1,3 +1,4 @@
+from app.config import get_settings
 from app.db import session_factory
 from app.models import TrainedModel
 from app.services import registry, training
@@ -18,6 +19,13 @@ def fake_trainer(*, task, epochs, batch_size, learning_rate, save_path, progress
     save_path.parent.mkdir(parents=True, exist_ok=True)
     save_path.write_bytes(b"weights")
     return {"val_acc": 0.75, "num_samples": len(task["samples"])}
+
+
+def trainer_scoring(acc):
+    def run(**kw):
+        res = fake_trainer(**kw)
+        return {**res, "val_acc": acc}
+    return run
 
 
 def test_admin_upload_and_readiness(client):
@@ -45,6 +53,8 @@ def test_not_enough_data_is_refused(client):
 
 def test_run_creates_active_model_version_and_rollback(client, monkeypatch, engines):
     monkeypatch.setattr(training, "trainer_fn", fake_trainer)
+    monkeypatch.setattr(get_settings(), "min_activate_samples", 4)
+    monkeypatch.setattr(get_settings(), "min_activate_val_acc", 0.7)
     add_samples(client, "real", 2)
     add_samples(client, "fake", 2, start=100)
 
@@ -52,7 +62,7 @@ def test_run_creates_active_model_version_and_rollback(client, monkeypatch, engi
         run = training.start_run(db, stage="binary", doc_type="citizenship", arch="vit", epochs=2,
                                  batch_size=4, learning_rate=1e-4, by="test", background=False)
         assert run.status == "completed", run.error
-        assert run.progress == 100 and len(run.history) == 2
+        assert run.progress == 100 and len(run.history) == 3  # 2 epochs + activation decision
 
     models = client.get("/v1/models", headers=ADMIN).json()["trained"]
     assert len(models) == 1 and models[0]["active"] and models[0]["doc_type"] == "citizenship"
@@ -63,7 +73,8 @@ def test_run_creates_active_model_version_and_rollback(client, monkeypatch, engi
         assert registry.lookup_for(db)("binary", "citizenship").id == first
         assert registry.lookup_for(db)("binary", "passport") is None
 
-    # a second run makes a new active version; the first can be re-activated
+    # a second run makes a new active version only when it scores higher; the first can be re-activated
+    monkeypatch.setattr(training, "trainer_fn", trainer_scoring(0.9))
     with session_factory()() as db:
         training.start_run(db, stage="binary", doc_type=None, arch="vit", epochs=1,
                            batch_size=4, learning_rate=1e-4, by="test", background=False)
@@ -98,3 +109,33 @@ def test_delete_sample(client):
     sid = add_samples(client, "real", 1).json()["added"][0]["id"]
     assert client.delete(f"/v1/training/samples/{sid}", headers=ADMIN).json()["deleted"] is True
     assert client.get(f"/v1/training/samples/{sid}/image", headers=ADMIN).status_code == 404
+
+
+def test_weak_or_worse_models_are_kept_inactive(client, monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "min_activate_samples", 4)
+    monkeypatch.setattr(s, "min_activate_val_acc", 0.8)
+    add_samples(client, "real", 2)
+    add_samples(client, "fake", 2, start=100)
+
+    def run_with(acc):
+        monkeypatch.setattr(training, "trainer_fn", trainer_scoring(acc))
+        with session_factory()() as db:
+            r = training.start_run(db, stage="binary", doc_type=None, arch="vit", epochs=1,
+                                   batch_size=4, learning_rate=1e-4, by="t", background=False)
+            return r.history[-1]
+
+    weak = run_with(0.6)
+    assert weak["activated"] is False and "below 80%" in weak["note"]
+    good = run_with(0.9)
+    assert good["activated"] is True
+    same = run_with(0.9)
+    assert same["activated"] is False and "does not beat" in same["note"]
+
+    monkeypatch.setattr(s, "min_activate_samples", 20)
+    small = run_with(0.99)
+    assert small["activated"] is False and "needs 20" in small["note"]
+
+    models = client.get("/v1/models", headers=ADMIN).json()["trained"]
+    assert sum(m["active"] for m in models) == 1
+    assert all(m["activation_note"] for m in models)

@@ -34,7 +34,8 @@ class FakeDocShield:
     def ping(self):
         return True
 
-    def analyze(self, content, mime, img):
+    def analyze(self, content, mime, img, doc_type=None):
+        self.doc_type = doc_type
         if self.error:
             raise RuntimeError(self.error)
         return dict(self.result)
@@ -80,8 +81,13 @@ def client(engines):
 
 
 def png(color=(200, 30, 30), size=(64, 40)) -> bytes:
+    """A distinct image per colour: random noise seeded by the colour, so perceptual hashes differ."""
+    import random
+    rnd = random.Random(hash(color))
+    img = Image.new("RGB", size, color)
+    img.putdata([tuple(rnd.randrange(256) for _ in range(3)) for _ in range(size[0] * size[1])])
     buf = io.BytesIO()
-    Image.new("RGB", size, color).save(buf, format="PNG")
+    img.save(buf, format="PNG")
     return buf.getvalue()
 
 

@@ -15,7 +15,8 @@ def model_out(m: TrainedModel) -> dict:
     return {
         "id": m.id, "stage": m.stage, "doc_type": m.doc_slug, "arch": m.arch, "file": m.path.replace("\\", "/").rsplit("/", 1)[-1],
         "label_map": m.label_map, "val_acc": m.val_acc, "num_samples": m.num_samples,
-        "run_id": m.run_id, "active": m.active, "created_at": iso(m.created_at),
+        "run_id": m.run_id, "active": m.active, "activation_note": m.activation_note,
+        "created_at": iso(m.created_at),
     }
 
 
@@ -35,6 +36,7 @@ def _get(db: Session, model_id: str) -> TrainedModel:
 @router.post("/{model_id}/activate")
 def activate(model_id: str, db: Session = Depends(get_db)):
     m = _get(db, model_id)
+    m.activation_note = "Activated by an admin."
     registry.activate(db, m)
     get_engines().docuguard.clear_cache()
     return model_out(m)
@@ -43,6 +45,7 @@ def activate(model_id: str, db: Session = Depends(get_db)):
 @router.post("/{model_id}/deactivate")
 def deactivate(model_id: str, db: Session = Depends(get_db)):
     m = _get(db, model_id)
+    m.activation_note = "Deactivated by an admin."
     registry.deactivate(db, m)
     get_engines().docuguard.clear_cache()
     return model_out(m)

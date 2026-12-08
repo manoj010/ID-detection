@@ -329,6 +329,20 @@ def build_tasks(db: Session, stage: str, doc_type: Optional[str], arch: str) -> 
 
 # ── Runs ────────────────────────────────────────────────────────────────────
 
+def activation_decision(db: Session, model: TrainedModel) -> tuple[bool, str]:
+    """Go live only with enough data, a decent score, and a better score than the active version."""
+    s = get_settings()
+    acc = f"{model.val_acc:.0%}"
+    if model.num_samples < s.min_activate_samples:
+        return False, f"Kept inactive: {model.num_samples} samples, needs {s.min_activate_samples} to go live on its own."
+    if model.val_acc < s.min_activate_val_acc:
+        return False, f"Kept inactive: validation accuracy {acc} is below {s.min_activate_val_acc:.0%}."
+    current = registry.active_model(db, model.stage, model.doc_slug)
+    if current and current.id != model.id and model.val_acc <= current.val_acc:
+        return False, f"Kept inactive: {acc} does not beat the active version ({current.val_acc:.0%})."
+    return True, f"Activated: validation accuracy {acc} on {model.num_samples} samples."
+
+
 def fail_interrupted_runs(db: Session) -> None:
     for run in db.scalars(select(TrainingRun).where(TrainingRun.status == "running")).all():
         run.status, run.error, run.finished_at = "failed", "Interrupted by a server restart.", utcnow()
@@ -394,8 +408,13 @@ def _execute(run_id: str, tasks: list[dict], epochs: int, batch_size: int, learn
             )
             db.add(model)
             db.flush()
-            registry.activate(db, model)
-            get_engines().docuguard.clear_cache()
+            go_live, model.activation_note = activation_decision(db, model)
+            if go_live:
+                registry.activate(db, model)
+                get_engines().docuguard.clear_cache()
+            run.history = [*(run.history or []), {
+                "task": task["name"], "model_id": model.id, "activated": go_live, "note": model.activation_note,
+            }]
             run.tasks_completed = i + 1
             db.commit()
 

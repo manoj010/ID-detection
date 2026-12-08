@@ -43,7 +43,7 @@ Set `BUILTIN_MODELS_HOST_DIR` if the `.pth` files are not in `../final-project/m
 ## Use the API
 
 ```
-curl -F image=@citizenship-front.jpg -F doc_type=citizenship -F external_ref=kyc-812 \
+curl -F image=@citizenship-front.jpg -F doc_type=citizenship_front -F external_ref=kyc-812 \
      http://127.0.0.1:8100/v1/checks
 ```
 

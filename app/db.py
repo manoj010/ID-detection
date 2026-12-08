@@ -43,7 +43,24 @@ def init_engine(url: str | None = None) -> Engine:
     from app import models  # noqa: F401  register tables
 
     Base.metadata.create_all(_engine)
+    _add_missing_columns(_engine)
     return _engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """create_all() never alters existing tables. Add new nullable columns so an existing
+    database keeps working after an upgrade. Real migrations (Alembic) come later."""
+    from sqlalchemy import inspect
+    from sqlalchemy.schema import CreateColumn
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have:
+                    ddl = CreateColumn(col).compile(dialect=engine.dialect)
+                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {ddl}"))
 
 
 def session_factory() -> sessionmaker:

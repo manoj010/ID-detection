@@ -54,7 +54,13 @@ BUILTIN_SLUGS = {"passport", "id_card", "drivers_license"}
 
 def builtin_slug_for(slug: str) -> str:
     """Which built-in forgery model judges a doc type that has no trained model."""
-    return slug if slug in BUILTIN_SLUGS else "id_card"
+    if slug in BUILTIN_SLUGS:
+        return slug
+    if slug.startswith("drivers_license"):
+        return "drivers_license"
+    if slug.startswith("passport"):
+        return "passport"
+    return "id_card"
 
 
 @dataclass

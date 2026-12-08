@@ -21,14 +21,65 @@ SYSTEM_PROMPT = (
     "AI generation, photo editing, splicing, manipulation or document forgery. Respond in English only."
 )
 
+NEPAL_CONTEXT = (
+    "The document is expected to be a Nepali identity document. Text may be in Nepali (Devanagari) and English. "
+    "Dates may be in Bikram Sambat (B.S.), which runs about 56-57 years ahead of A.D. "
+    "Signs of forgery to look for: a photo whose edges, lighting, focus or resolution differ from the card around it; "
+    "text or digits whose font, ink, size, spacing or alignment differ from neighbouring text; "
+    "stamps, seals or signatures that look pasted, duplicated, too clean, or cut off unnaturally; "
+    "a picture of a screen or a printout instead of the original document; "
+    "and visible editing artefacts such as blur patches, halos or repeated texture."
+)
 
-def _user_prompt(w: int, h: int) -> str:
+DOC_GUIDANCE = {
+    "citizenship": (
+        "This should be a Nepali citizenship certificate (नागरिकताको प्रमाणपत्र), issued by a District "
+        "Administration Office. Many are old paper documents: folds, fading, stains, handwriting, uneven typing "
+        "and worn lamination are normal on genuine certificates and are NOT signs of forgery by themselves."
+    ),
+    "national_id": (
+        "This should be a Nepal National Identity Card (राष्ट्रिय परिचयपत्र), a printed plastic card with a chip "
+        "and a National Identity Number. Text on a genuine card is uniformly printed."
+    ),
+    "passport": (
+        "This should be the data page of a Nepali passport. Copy the two machine-readable lines at the bottom "
+        "character by character exactly as printed, including every '<'. Do not correct or complete them."
+    ),
+    "drivers_license": (
+        "This should be a Nepali driving licence card issued by the Department of Transport Management."
+    ),
+}
+
+FIELD_KEYS = [
+    "document_kind", "full_name_en", "full_name_np", "date_of_birth_ad", "date_of_birth_bs",
+    "document_number", "issue_date_ad", "issue_date_bs", "expiry_date_ad", "issuing_authority",
+    "gender", "nationality",
+]
+
+
+def _guidance(doc_type: str | None) -> str:
+    if not doc_type:
+        return ""
+    base = next((g for k, g in DOC_GUIDANCE.items() if doc_type.startswith(k)), "")
+    side = " You are looking at the BACK of the card." if doc_type.endswith("_back") else (
+        " You are looking at the FRONT of the card." if doc_type.endswith("_front") else "")
+    return (base + side).strip()
+
+
+def _user_prompt(w: int, h: int, doc_type: str | None = None) -> str:
+    guidance = _guidance(doc_type)
     return (
+        f"{NEPAL_CONTEXT} {guidance}\n\n"
         f"The image is {w}x{h} pixels. Analyze this image. Return JSON with: verdict (\"real\" or \"fake\"), "
         "confidence (a number from 0 to 100, e.g. 85, for how confident you are in the verdict), summary (2-3 sentences), "
         "real_indicators (list of reasons it looks real), fake_indicators (list of reasons it looks fake), "
         "suspicious_regions (the specific areas that look fake or manipulated; each with label, reason, and bounding box "
-        "x1, y1, x2, y2 in PIXEL coordinates of the image). Use an empty list if no area looks fake."
+        "x1, y1, x2, y2 in PIXEL coordinates of the image). Use an empty list if no area looks fake. "
+        "Also return fields: the values printed on the document, copied exactly. Use an empty string for anything "
+        "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
+        "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
+        "(for example 'Nepal citizenship certificate, front'). mrz_lines lists the machine-readable lines "
+        "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
     )
 
 
@@ -55,9 +106,25 @@ SCHEMA = {
                 "required": ["label", "reason", "x1", "y1", "x2", "y2"],
             },
         },
+        "fields": {
+            "type": "object",
+            "properties": {
+                **{k: {"type": "string"} for k in FIELD_KEYS},
+                "mrz_lines": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": [*FIELD_KEYS, "mrz_lines"],
+        },
     },
-    "required": ["verdict", "confidence", "summary", "real_indicators", "fake_indicators", "suspicious_regions"],
+    "required": ["verdict", "confidence", "summary", "real_indicators", "fake_indicators", "suspicious_regions", "fields"],
 }
+
+
+def normalize_fields(obj) -> dict:
+    obj = obj if isinstance(obj, dict) else {}
+    out = {k: str(obj.get(k) or "").strip() for k in FIELD_KEYS}
+    lines = obj.get("mrz_lines")
+    out["mrz_lines"] = [str(x) for x in lines] if isinstance(lines, list) else []
+    return out
 
 MAX_SIDE = 1280
 
@@ -124,6 +191,7 @@ def normalize(obj: dict) -> dict:
         "real_indicators": [str(x) for x in lst("real_indicators")],
         "fake_indicators": [str(x) for x in lst("fake_indicators")],
         "suspicious_regions": lst("suspicious_regions"),
+        "fields": normalize_fields(obj.get("fields")),
     }
 
 
@@ -141,7 +209,8 @@ def parse_loose(text: str) -> dict:
     fake = re.search(r"(ai[- ]generated|fake|manipulated|forged|synthetic|edited)", text, re.I)
     return {
         "verdict": "fake" if fake else "real", "confidence": conf, "summary": "",
-        "real_indicators": [], "fake_indicators": [], "suspicious_regions": [], "loose": True,
+        "real_indicators": [], "fake_indicators": [], "suspicious_regions": [], "fields": normalize_fields(None),
+        "loose": True,
     }
 
 
@@ -176,7 +245,7 @@ class DocShieldClient:
         except httpx.HTTPError:
             return False
 
-    def analyze(self, content: bytes, mime: str, img: Image.Image) -> dict:
+    def analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
         if not self.configured:
             raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
         data_url, w, h = prepare_image(content, mime, img)
@@ -186,7 +255,7 @@ class DocShieldClient:
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": [
-                    {"type": "text", "text": _user_prompt(w, h)},
+                    {"type": "text", "text": _user_prompt(w, h, doc_type)},
                     {"type": "image_url", "image_url": {"url": data_url}},
                 ]},
             ],

@@ -40,6 +40,10 @@ class Check(Base):
     docuguard: Mapped[dict | None] = mapped_column(JSON)
     docuguard_error: Mapped[str | None] = mapped_column(Text)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    # Rule checks that need no training: duplicates, passport MRZ, field consistency
+    rules: Mapped[dict | None] = mapped_column(JSON)
+    # 64-bit perceptual hash (hex) to find the same document sent again
+    phash: Mapped[str | None] = mapped_column(String(16), index=True)
 
     review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     review_label: Mapped[str | None] = mapped_column(String(8))
@@ -114,4 +118,6 @@ class TrainedModel(Base):
     num_samples: Mapped[int] = mapped_column(Integer)
     run_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("training_runs.id", ondelete="SET NULL"))
     active: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Why it was or was not made active after training
+    activation_note: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

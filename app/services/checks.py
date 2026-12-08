@@ -14,11 +14,20 @@ from app.config import get_settings
 from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
+from app.rules import fields as field_rules
+from app.services import duplicates
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
 
-DOC_TYPES = ["citizenship", "national_id", "passport", "drivers_license", "id_card", "other"]
+# Front and back of a card look nothing alike, so each side is its own type (and its own model).
+DOC_TYPES = [
+    "citizenship_front", "citizenship_back",
+    "national_id_front", "national_id_back",
+    "passport",
+    "drivers_license_front", "drivers_license_back",
+    "other",
+]
 
 
 def normalize_doc_type(value: str | None) -> str | None:
@@ -32,16 +41,33 @@ def normalize_fraud_type(value: str | None) -> str | None:
 
 
 def combine(docshield: dict | None, docshield_error: str | None,
-            docuguard: dict | None, docuguard_error: str | None) -> tuple[str, bool, list[str], list[str]]:
-    """Return (verdict, flagged, flag_reasons, notes)."""
+            docuguard: dict | None, docuguard_error: str | None,
+            rules: dict | None = None) -> tuple[str, bool, list[str], list[str]]:
+    """Return (verdict, flagged, flag_reasons, notes).
+
+    suspected_fake: an engine says fake, or a rule found evidence of tampering
+    inconclusive:   nothing fake, but an engine failed or a rule needs a person to look
+    likely_real:    nothing to flag
+    """
     reasons: list[str] = []
     notes: list[str] = []
+    rules = rules or {}
 
     if docshield and docshield.get("verdict") == "fake":
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake":
         reasons.append("docuguard_fake")
+    issues = (rules.get("fields") or {}).get("issues", [])
+    for issue in issues:
+        if issue["severity"] == "fail" and issue["code"] not in reasons:
+            reasons.append(issue["code"])
     fake = bool(reasons)
+
+    warnings = [i["code"] for i in issues if i["severity"] == "warn"]
+    if (rules.get("duplicates") or {}).get("other_customers"):
+        warnings.append("duplicate_image")
+    reasons += [w for w in dict.fromkeys(warnings) if w not in reasons]
+    notes += [f"{i['code']}" for i in issues if i["severity"] == "note"]
 
     if docshield_error:
         reasons.append("docshield_unavailable")
@@ -53,7 +79,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
     ran = [r for r in (docshield, docuguard) if r]
     if fake:
         verdict = "suspected_fake"
-    elif docshield_error or docuguard_error or not ran:
+    elif docshield_error or docuguard_error or warnings or not ran:
         verdict = "inconclusive"
     else:
         verdict = "likely_real"
@@ -67,12 +93,13 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
     settings = get_settings()
     engines = get_engines()
     hint = normalize_doc_type(doc_type)
+    ref = (external_ref or "").strip()[:191] or None
     notes: list[str] = []
 
     docshield = docshield_error = None
     if settings.docshield_enabled:
         try:
-            docshield = engines.docshield.analyze(content, stored.mime, image)
+            docshield = engines.docshield.analyze(content, stored.mime, image, hint)
         except Exception as exc:  # an engine failure must not fail the check
             log.warning("DocShield failed: %s", exc)
             docshield_error = str(exc)
@@ -89,10 +116,16 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
     else:
         notes.append("docuguard_disabled")
 
-    verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error)
+    phash = duplicates.dhash(image)
+    rules = {
+        "duplicates": duplicates.find(db, phash=phash, sha256=stored.sha256, external_ref=ref,
+                                      max_distance=settings.duplicate_max_distance),
+        "fields": field_rules.check((docshield or {}).get("fields"), hint) if docshield else None,
+    }
+    verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
     check = Check(
-        external_ref=(external_ref or "").strip()[:191] or None,
+        external_ref=ref,
         source=source,
         doc_type_hint=hint,
         image_path=stored.rel_path,
@@ -108,6 +141,8 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
         docshield_error=docshield_error,
         docuguard=docuguard,
         docuguard_error=docuguard_error,
+        rules=rules,
+        phash=phash,
         duration_ms=int((time.monotonic() - started) * 1000),
     )
     db.add(check)
@@ -167,6 +202,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
         "docshield_error": check.docshield_error,
         "docuguard": check.docuguard,
         "docuguard_error": check.docuguard_error,
+        "rules": check.rules,
         "image": {"width": check.width, "height": check.height, "mime": check.image_mime,
                   "sha256": check.image_sha256, "url": f"/v1/checks/{check.id}/image"},
         "duration_ms": check.duration_ms,

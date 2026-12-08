@@ -12,7 +12,7 @@ it runs on its own and nothing in omichat changes.
 | Checks, in order | 1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible (LM Studio) server. 2. **DocuGuard**: the ViT pipeline from `final-project` (document type → real/fake → fraud type). A third slot is reserved for face matching (InsightFace) later. |
 | What a "fake" result does | It **flags the check for staff review**. It never blocks, and the customer is never told. |
 | Training labels | Come only from **people**: a staff review decision on a check, or an admin uploading labelled samples. The models never learn from their own verdicts. |
-| When training runs | Only when an admin starts it. Each run produces new model versions; an admin can switch back to an older version. |
+| When training runs | Only when an admin starts it. Each run produces new model versions. A version goes live on its own only if it clears a minimum score and sample count and beats the active one; otherwise an admin can activate it by hand or switch back to an older version. |
 | Code reuse | DocuGuard's model loader, pipeline and trainer are **copied** into this repo (not imported from `final-project`), so this repo stands alone. |
 | Storage | **MySQL** for all records. Image files and trained `.pth` files on local disk; MySQL keeps their paths. |
 | Auth | None for now: the API listens on 127.0.0.1 only. Add an API key before exposing it to LianInbox or the network. |
@@ -24,10 +24,13 @@ it runs on its own and nothing in omichat changes.
 ```
 client ──POST /v1/checks (image, doc_type?, external_ref?)──► API
    1. validate image (jpg/png/webp, ≤ 10 MB), save to storage/uploads/<yyyy>/<mm>/<id>.<ext>
-   2. DocShield   → verdict real|fake, confidence, reasons, suspicious regions
+   2. DocShield   → verdict real|fake, confidence, reasons, suspicious regions, and the
+                    fields printed on the document (prompt is Nepal- and doc-type-aware)
    3. DocuGuard   → stage 1 doc type, stage 2 real/fake (TTA), stage 3 fraud type if fake
-   4. combine     → overall verdict + flag + reasons
-   5. store the row in `checks`, return it
+   4. rule checks → duplicates (perceptual hash), passport/ID MRZ check digits,
+                    field consistency (needs DocShield's fields)
+   5. combine     → overall verdict + flag + reasons
+   6. store the row in `checks`, return it
 ```
 
 An engine that fails (server down, model file missing) does not fail the
@@ -38,16 +41,45 @@ flagged as `inconclusive`.
 
 | Condition | `verdict` | `flagged` |
 |---|---|---|
-| Any engine says fake | `suspected_fake` | yes |
-| No fake, but an engine failed | `inconclusive` | yes |
-| Both engines say real | `likely_real` | no |
+| Any engine says fake, or a rule found tampering | `suspected_fake` | yes |
+| Nothing fake, but an engine failed or a rule needs a person | `inconclusive` | yes |
+| Both engines say real and no rule raised anything | `likely_real` | no |
 
 `flag_reasons` lists every reason, e.g. `docshield_fake`, `docuguard_fake`,
-`docshield_unavailable`, `docuguard_unavailable`.
+`docshield_unavailable`, `docuguard_unavailable`, and the rule codes below.
 
-`notes` lists warnings that do not flag on their own, e.g.
+`notes` lists things that do not flag on their own, e.g.
 `docuguard_not_trained_for:citizenship` when DocuGuard falls back to its
 generic ID-card model for a document type it has no trained model for.
+
+### Rule checks (no training needed)
+
+Stored in `checks.rules`. Each issue has a severity: **fail** (evidence of
+tampering → `suspected_fake`), **warn** (needs a person → `inconclusive`),
+**note** (shown, does not flag).
+
+| Code | Severity | When |
+|---|---|---|
+| `mrz_checksum_failed` | fail | Passport (TD3) or ID-card (TD1) MRZ check digits do not match (ICAO 9303) |
+| `mrz_mismatch` | fail | Printed document number or birth date differs from the MRZ |
+| `issued_before_birth` | fail | Issue date is before the birth date |
+| `duplicate_image` | warn | The same or a near-identical image was sent for another customer (different or missing `external_ref`) |
+| `document_expired` | warn | Expiry date has passed |
+| `implausible_birth_date` | warn | Birth date in the future or over 120 years ago |
+| `issued_before_16` | warn | Citizenship issued before age 16 |
+| `mrz_not_read`, `mrz_unreadable`, `foreign_document` | note | Passport MRZ not read, lines the wrong length, MRZ nationality not NPL |
+
+The MRZ text comes from DocShield (no OCR engine is installed yet). The check
+digits are computed in code, so a model that misreads or invents MRZ lines
+cannot make a tampered document pass; it can only cause a false `fail` or a
+`not_found`. A dedicated OCR engine can replace the reading step later.
+
+Field checks only use A.D. dates printed on the document. B.S.-only dates are
+kept as text and not converted yet.
+
+Duplicates use a 64-bit difference hash (distance ≤ `DUPLICATE_MAX_DISTANCE`,
+default 6). It catches the same file re-sent or re-saved, not a fresh photo of
+the same card.
 
 ### Which DocuGuard model judges the document
 
@@ -56,9 +88,9 @@ generic ID-card model for a document type it has no trained model for.
 2. The doc type used for stage 2 and 3 is the caller's `doc_type` hint if
    given, else the stage 1 prediction.
 3. If an **active custom model** exists for that doc type, use it.
-4. Otherwise fall back to a built-in model: `passport` → passport,
-   `drivers_license` → driver licence, everything else (`citizenship`,
-   `national_id`, `id_card`, `other`) → ID card, and add the
+4. Otherwise fall back to a built-in model: `passport…` → passport,
+   `drivers_license…` → driver licence, everything else (`citizenship_*`,
+   `national_id_*`, `other`) → ID card, and add the
    `docuguard_not_trained_for:<type>` note.
 
 Known limit: the built-in models were trained on IDNet documents from 9
@@ -80,7 +112,7 @@ treat DocuGuard results on Nepali documents as weak.
                               │
               background thread trains, writes progress to training_runs
                               │
-              each finished model → trained_models (new version, active)
+              each finished model → trained_models (new version; active only if it is better)
 ```
 
 - Reviewing a check again replaces its earlier sample, so one check gives at
@@ -92,19 +124,25 @@ treat DocuGuard results on Nepali documents as weak.
   stage 3 needs ≥ 2 fraud types with ≥ 2 images each.
 - One training run at a time. A run interrupted by a restart is marked failed
   on the next start-up.
-- Fine-tuning starts from the matching built-in weights when they exist.
+- Fine-tuning starts from the active trained weights or the matching built-in ones.
+- A new version goes live on its own only when it has at least
+  `MIN_ACTIVATE_SAMPLES` samples (default 20), validation accuracy of at least
+  `MIN_ACTIVATE_VAL_ACC` (default 0.8), and a higher score than the active
+  version. The reason is stored in `trained_models.activation_note` and shown
+  in the UI.
 
 ## 4. Database (MySQL)
 
 | Table | Purpose / key columns |
 |---|---|
-| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
+| `checks` | `id` (uuid), `external_ref` (e.g. KYC submission id), `source` (api/ui), `doc_type_hint`, `image_path`, `image_sha256`, `width`, `height`, `verdict`, `flagged`, `flag_reasons` (json), `notes` (json), `docshield` (json), `docshield_error`, `docuguard` (json), `docuguard_error`, `rules` (json), `phash`, `duration_ms`, `review_status` (pending/reviewed), `review_label`, `review_doc_type`, `review_fraud_type`, `review_note`, `reviewed_by`, `reviewed_at`, `created_at` |
 | `training_samples` | `id`, `doc_type`, `doc_slug`, `label` (real/fake), `fraud_type`, `image_path`, `image_sha256`, `width`, `height`, `source` (review/admin), `check_id` (unique, nullable), `created_by`, `created_at` |
 | `training_runs` | `id`, `status` (running/completed/failed), `stage`, `doc_type`, `arch`, `epochs`, `batch_size`, `learning_rate`, `device`, `progress`, `current_task`, `history` (json), `error`, `started_at`, `finished_at` |
-| `trained_models` | `id`, `stage` (doc_type/binary/fraud_type), `doc_slug` (null for doc_type), `arch`, `path`, `label_map` (json), `val_acc`, `num_samples`, `run_id`, `active`, `created_at`. At most one active row per (stage, doc_slug). |
+| `trained_models` | `id`, `stage` (doc_type/binary/fraud_type), `doc_slug` (null for doc_type), `arch`, `path`, `label_map` (json), `val_acc`, `num_samples`, `run_id`, `active`, `activation_note`, `created_at`. At most one active row per (stage, doc_slug). |
 
-Tables are created on start-up (`create_all`). Alembic migrations come in when
-the schema starts changing under real data.
+Tables are created on start-up (`create_all`), and new nullable columns are
+added to existing tables automatically. Alembic migrations come in when the
+schema needs more than added columns.
 
 ## 5. API
 
@@ -128,9 +166,11 @@ All routes under `/v1`, JSON responses, no auth for now.
 | `POST /v1/models/{id}/activate` | switch to this version |
 | `POST /v1/models/{id}/deactivate` | go back to the built-in model |
 
-`doc_type` values: `citizenship`, `national_id`, `passport`,
-`drivers_license`, `id_card`, `other`. Unknown values are slugified and kept,
-so new document types can be added without code changes.
+`doc_type` values: `citizenship_front`, `citizenship_back`,
+`national_id_front`, `national_id_back`, `passport`, `drivers_license_front`,
+`drivers_license_back`, `other`. Each side is its own type because the two
+sides look nothing alike and need separate models. Unknown values are
+slugified and kept, so new document types can be added without code changes.
 
 ### Example check response
 
@@ -203,6 +243,9 @@ DOCSHIELD_API_KEY=
 DOCSHIELD_MODEL=docshield-7b
 DOCSHIELD_TIMEOUT=120
 DOCUGUARD_ENABLED=true
+MIN_ACTIVATE_VAL_ACC=0.8
+MIN_ACTIVATE_SAMPLES=20
+DUPLICATE_MAX_DISTANCE=6
 MAX_UPLOAD_MB=10
 ```
 

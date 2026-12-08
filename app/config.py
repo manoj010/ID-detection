@@ -27,6 +27,14 @@ class Settings(BaseSettings):
 
     docuguard_enabled: bool = True
 
+    # A trained model goes live on its own only if it clears these bars and beats the active one.
+    # Otherwise it is saved inactive and an admin can still activate it by hand.
+    min_activate_val_acc: float = 0.8
+    min_activate_samples: int = 20
+
+    # Perceptual-hash distance (0-64) at or below which two images count as the same document
+    duplicate_max_distance: int = 6
+
     @property
     def uploads_dir(self) -> Path:
         return self.storage_dir / "uploads"
