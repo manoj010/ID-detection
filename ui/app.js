@@ -122,6 +122,63 @@ function renderRules(rules, fields) {
     </div>`
 }
 
+// ── Shared Decision Box (used by Check and Review) ───────────────────────
+function mountDecisionBox(container, c, { onSaved, savedMsg = '' } = {}) {
+  const r = c.review || {}
+  const reviewed = r.status === 'reviewed'
+  const docType = r.doc_type || c.doc_type_hint || c.docuguard?.judged_as || ''
+  const opts = [...new Set([...DOC_TYPES, docType].filter(Boolean))]
+    .map((d) => `<option value="${esc(d)}" ${d === docType ? 'selected' : ''}>${esc(d)}</option>`).join('')
+  const fraudDefault = reviewed ? (r.fraud_type || '') : (c.docuguard?.fraud_type?.predicted || '')
+
+  container.innerHTML = `
+    <form class="card row-form decision-form">
+      <div class="decision-head">
+        ${reviewed
+          ? `<span class="badge b-${esc(r.label)}">Saved: ${esc(r.label)}</span>
+             <span>${esc(r.doc_type || '')}${r.fraud_type ? ' · ' + esc(r.fraud_type) : ''}${r.by ? ' · by ' + esc(r.by) : ''}${r.at ? ' · ' + when(r.at) : ''}</span>`
+          : '<span class="badge b-pending">Not reviewed yet</span>'}
+        ${savedMsg ? `<span class="ok">${esc(savedMsg)}</span>` : '<span class="decision-feedback"></span>'}
+      </div>
+      <label>Document type <select name="doc_type">${opts}</select></label>
+      <label>Fraud type (fake only) <input name="fraud_type" value="${esc(fraudDefault)}" placeholder="e.g. face_morphing" /></label>
+      <label style="flex:1">Note <input name="note" value="${esc(r.note || '')}" placeholder="optional note" /></label>
+      <div class="decision-actions">
+        <button type="button" class="btn-real" data-label="real">Save as Real</button>
+        <button type="button" class="btn-fake" data-label="fake">Save as Fake</button>
+      </div>
+      <p class="muted" style="width:100%;margin:0">Saving adds this image to the training set with your label${r.training_sample_id ? ' (already in the set; saving updates its label)' : ''}.</p>
+    </form>`
+
+  const form = $('.decision-form', container)
+  const feedback = $('.decision-feedback', form)
+  const buttons = $$('button[data-label]', form)
+  form.addEventListener('submit', (e) => e.preventDefault())
+
+  buttons.forEach((btn) => btn.addEventListener('click', async () => {
+    const label = btn.dataset.label
+    const fd = new FormData(form)
+    const body = {
+      label,
+      doc_type: fd.get('doc_type'),
+      fraud_type: label === 'fake' ? (fd.get('fraud_type') || '').trim() || null : null,
+      note: fd.get('note') || null,
+      reviewer: $('#reviewer-name')?.value || localStorage.getItem('id-verify-reviewer') || null,
+    }
+    buttons.forEach((b) => { b.disabled = true })
+    if (feedback) { feedback.className = 'decision-feedback muted'; feedback.textContent = 'Saving…' }
+    try {
+      const updated = await postJson(`/v1/checks/${c.id}/review`, body)
+      const msg = `✓ Saved as ${label} (in training set)`
+      mountDecisionBox(container, updated, { onSaved, savedMsg: msg })
+      await onSaved?.(updated)
+    } catch (err) {
+      buttons.forEach((b) => { b.disabled = false })
+      if (feedback) { feedback.className = 'decision-feedback err'; feedback.textContent = `Save failed: ${err.message}` }
+    }
+  }))
+}
+
 // ── Check tab ───────────────────────────────────────────────────────────
 $('#check-form').addEventListener('submit', async (e) => {
   e.preventDefault()
@@ -131,7 +188,9 @@ $('#check-form').addEventListener('submit', async (e) => {
   btn.disabled = true
   $('#check-result').innerHTML = '<p class="muted">Running DocShield, then DocuGuard…</p>'
   try {
-    $('#check-result').innerHTML = await renderCheck(await api('/v1/checks', { method: 'POST', body: fd }))
+    const c = await api('/v1/checks', { method: 'POST', body: fd })
+    $('#check-result').innerHTML = `${await renderCheck(c)}<div id="check-decision"></div>`
+    mountDecisionBox($('#check-decision'), c)
   } catch (err) {
     $('#check-result').innerHTML = `<p class="err">${esc(err.message)}</p>`
   } finally { btn.disabled = false }
@@ -161,26 +220,12 @@ async function loadReview() {
 async function openReview(id) {
   $$('#review-list li').forEach((li) => li.classList.toggle('sel', li.dataset.id === id))
   const c = await api(`/v1/checks/${id}`)
-  const r = c.review
-  const docType = r.doc_type || c.doc_type_hint || c.docuguard?.judged_as || ''
-  const opts = [...new Set([...DOC_TYPES, docType].filter(Boolean))].map((d) => `<option ${d === docType ? 'selected' : ''}>${esc(d)}</option>`).join('')
-  $('#review-detail').innerHTML = await renderCheck(c) + `
-    <form id="decision" class="card row-form">
-      <label>Decision <select name="label">
-        <option value="real" ${r.label === 'real' ? 'selected' : ''}>Real: approve</option>
-        <option value="fake" ${r.label === 'fake' || (!r.label && c.verdict === 'suspected_fake') ? 'selected' : ''}>Fake: reject as forged</option>
-      </select></label>
-      <label>Document type <select name="doc_type">${opts}</select></label>
-      <label>Fraud type (fake only) <input name="fraud_type" value="${esc(r.fraud_type || c.docuguard?.fraud_type?.predicted || '')}" /></label>
-      <label style="flex:1">Note <input name="note" value="${esc(r.note || '')}" /></label>
-      <button type="submit">${r.status === 'reviewed' ? 'Update decision' : 'Save decision'}</button>
-      <p class="muted" style="width:100%;margin:0">Saving adds this image to the training set with your label${r.training_sample_id ? ' (already in the set; saving updates its label)' : ''}.</p>
-    </form>`
-  $('#decision').addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const body = Object.fromEntries(new FormData(e.target))
-    body.reviewer = $('#reviewer-name').value || null
-    try { await postJson(`/v1/checks/${id}/review`, body); await loadReview(); await openReview(id) } catch (err) { alert(err.message) }
+  $('#review-detail').innerHTML = `${await renderCheck(c)}<div id="review-decision"></div>`
+  mountDecisionBox($('#review-decision'), c, {
+    onSaved: async () => {
+      await loadReview()
+      $(`#review-list li[data-id="${id}"]`)?.classList.add('sel')
+    },
   })
 }
 
