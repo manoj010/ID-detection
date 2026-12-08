@@ -31,22 +31,28 @@ storage/    uploads, training images, trained models (created on start, not in g
 
 ## Run
 
-Needs Python 3.11 (`uv` installs it), a MySQL 8 server and the model files in
-`models/`.
+**Docker (recommended).** Copy the model files into `models/`, then:
+
+```
+docker compose up -d --build
+docker compose logs api | grep "generated key"    # the API key, made on first start
+```
+
+No `.env` needed: MySQL, the database, settings and an API key are all set up
+inside Docker. The API listens on port 8100 (UI at `/ui/`, API docs at `/docs`).
+DocShield defaults to LM Studio on the same machine. Details and overrides:
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
+**Without Docker.** Needs Python 3.11 (`uv` installs it) and a MySQL 8 server.
 
 ```
 Windows:  start.bat
 Linux:    ./start.sh
-Docker:   docker compose up -d --build     (includes MySQL)
 ```
 
-The first run creates `.env` from `.env.example`; set `DOCSHIELD_*` (and for
-Docker the MySQL passwords), then run again. The UI is at
-http://127.0.0.1:8100/ui/ and the API docs at http://127.0.0.1:8100/docs.
-The database and its tables are created on first start.
-
-By default the server listens on 127.0.0.1 with no key. To open a port, set
-`HOST=0.0.0.0` and `API_KEY`; see [docs/DEPLOY.md](docs/DEPLOY.md).
+The first run creates `.env` from `.env.example`; set `DOCSHIELD_*`, then run
+again. It listens on 127.0.0.1 with no key; with `HOST=0.0.0.0` a key is
+required (generated if `API_KEY` is empty).
 
 ## Use the API
 

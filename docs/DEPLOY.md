@@ -5,50 +5,65 @@
 | Item | How |
 |---|---|
 | Code | `git clone git@github.com:manoj010/ID-detection.git` |
-| Model files (8 × `.pth`, ~560 MB) | Not in git. Copy the `models/` folder by hand (USB, network share, private drive) and check the hashes in [models/README.md](../models/README.md) |
-| `.env` | Not in git. Copy `.env.example` to `.env` and fill it in (section 3) |
-| Old data | Not needed: this machine only has test data. To move real data later, dump MySQL (`mysqldump id_verify`) and copy `storage/` |
+| Model files (8 × `.pth`, ~560 MB) | Not in git. Copy them into `models/` by hand (USB, network share, private drive) and check the hashes in [models/README.md](../models/README.md) |
+| Settings | Nothing to do for Docker: every setting has a default in `docker-compose.yml`. Overrides go in an optional `.env` (section 3) |
+| Old data | Not needed: this machine only has test data |
 
-## 2. Install and start
+## 2. Start with Docker (recommended)
 
-Choose one.
-
-**A. Docker (any OS, includes MySQL)**
+Needs Docker (Docker Desktop on Windows/macOS, Docker Engine on Linux).
 
 ```
-cp .env.example .env        # set API_KEY, MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, DOCSHIELD_*
 docker compose up -d --build
 ```
 
-For an NVIDIA GPU: `docker compose build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu128`
-and add GPU access to the `api` service (`gpus: all`, Docker with the NVIDIA Container Toolkit).
+That's all. It builds the API image, starts MySQL (not reachable from outside
+Docker), creates the database and tables, and serves on port **8100**.
 
-**B. Without Docker (needs `uv` and a MySQL 8 server)**
-
-```
-Windows:  start.bat
-Linux:    ./start.sh
-```
-
-The first run creates `.env` and stops so you can edit it; run it again to
-start. For an NVIDIA GPU, set `TORCH_INDEX` to the CUDA build that matches the
-driver (see pytorch.org, e.g. `https://download.pytorch.org/whl/cu128`) before
-the first run. If `.venv` already exists, delete it to reinstall.
-
-## 3. Settings for an open port
+**Get the API key.** With no `API_KEY` set, the server generates one on first
+start, keeps it in the storage volume (same key after restarts) and prints it:
 
 ```
-HOST=0.0.0.0
-PORT=8100
-API_KEY=<long random string>   # python -c "import secrets; print(secrets.token_hex(24))"
+docker compose logs api | grep "generated key"
 ```
 
-- The server **refuses to start** with `HOST` other than 127.0.0.1 and no
-  `API_KEY`, because anyone could then read customers' documents.
-  `ALLOW_OPEN_ACCESS=true` overrides this; use it only on a private network.
-- Every `/v1` call then needs the header `X-API-Key: <API_KEY>`. The UI asks for
-  the key once and keeps it in the browser.
-- `/health` and the UI page itself stay open; they show no customer data.
+The UI (`http://<machine>:8100/ui/`) asks for it once. API calls send it as
+the `X-API-Key` header.
+
+**Useful commands**
+
+```
+docker compose ps                 # both services should be running / healthy
+docker compose logs -f api        # follow the API log
+docker compose down               # stop (data is kept in volumes)
+docker compose up -d --build      # update after git pull
+docker compose down -v            # stop AND delete all data (database, uploads, trained models)
+```
+
+**NVIDIA GPU.** Put `TORCH_INDEX=https://download.pytorch.org/whl/cu128` in
+`.env` (match your driver, see pytorch.org), install the NVIDIA Container
+Toolkit, and add under the `api` service in `docker-compose.yml`:
+
+```yaml
+    gpus: all
+```
+
+## 3. Optional settings (`.env` next to `docker-compose.yml`)
+
+Only for values you want to change; anything left out uses the default.
+
+| Variable | Default | Change it to… |
+|---|---|---|
+| `PORT` | 8100 | publish the API on another host port |
+| `API_KEY` | generated | choose your own key (`python -c "import secrets; print(secrets.token_hex(24))"`) |
+| `DOCSHIELD_BASE_URL` | `http://host.docker.internal:1234` (LM Studio on this machine) | point at another DocShield server, e.g. an ngrok URL |
+| `DOCSHIELD_MODEL` | `docshield-7b` | the exact model id LM Studio shows (e.g. `docshield-7b@q8_0`) |
+| `DOCSHIELD_API_KEY` | empty | the DocShield server's key, if it needs one |
+| `MYSQL_PASSWORD` | built-in default | your own database password (set it before the first start; MySQL is not reachable from outside Docker either way) |
+| `TORCH_INDEX` | CPU build | the CUDA build for a GPU |
+| `ALLOW_OPEN_ACCESS` | false | `true` to run without any key (private networks only) |
+
+After changing `.env`: `docker compose up -d` (add `--build` for `TORCH_INDEX`).
 
 ## 4. Check it works
 
@@ -56,22 +71,29 @@ API_KEY=<long random string>   # python -c "import secrets; print(secrets.token_
 curl http://<machine>:8100/health
 ```
 
-Expect `"database": true`, `"builtin_models": 8`, and `"device": "cuda"` on a
-GPU machine. `"reachable": true` under `docshield` once LM Studio is running.
+Expect `"database": true`, `"builtin_models": 8`, `"auth_required": true`, and
+`"device": "cuda"` on a GPU machine. Under `docshield`, `"reachable": true`
+once LM Studio is running with its server on.
 
 ```
-curl -H "X-API-Key: <API_KEY>" -F image=@id.jpg -F doc_type=citizenship_front http://<machine>:8100/v1/checks
+curl -H "X-API-Key: <key>" -F image=@id.jpg -F doc_type=citizenship_front http://<machine>:8100/v1/checks
 ```
 
-## 5. Before real customer documents
+## 5. Without Docker (alternative)
+
+Needs `uv` and a MySQL 8 server. Run `start.bat` (Windows) or `./start.sh`
+(Linux). The first run creates `.env` from `.env.example` and stops so you can
+edit it. Set `HOST=0.0.0.0` to open the port; a key is generated the same way
+if `API_KEY` is empty (kept in `storage/api_key.txt`).
+
+## 6. Before real customer documents
 
 The key keeps strangers out, but the connection is still plain HTTP:
 
 - **HTTPS.** Put the port behind a reverse proxy with a certificate (Caddy,
   nginx) or a tunnel that provides HTTPS (Cloudflare Tunnel, ngrok). Otherwise
   the key and the ID images travel unencrypted.
-- **Firewall.** Open only the API port. MySQL in Docker is bound to 127.0.0.1;
-  keep a native MySQL closed to the network too.
-- **Backups** of MySQL and `storage/`, and a retention rule for customer images.
-- **DocShield** on the same machine: run LM Studio there and set
-  `DOCSHIELD_BASE_URL=http://127.0.0.1:1234`, so documents never leave the machine.
+- **Firewall.** Open only the API port.
+- **Backups** of the `mysql-data` and `storage-data` volumes, and a retention
+  rule for customer images.
+- **DocShield** on the same machine (the default), so documents never leave it.

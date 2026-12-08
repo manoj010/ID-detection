@@ -1,20 +1,17 @@
-"""Start the server with the HOST and PORT from .env:  python -m app"""
+"""Start the server with the HOST and PORT from the environment or .env:  python -m app"""
 
-import sys
+import logging
 
 import uvicorn
 
-from app.auth import open_to_network_without_key
+from app.auth import ensure_api_key
 from app.config import get_settings
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = get_settings()
-    if open_to_network_without_key(s.host, s.api_key, s.allow_open_access):
-        sys.exit(
-            f"Refusing to listen on {s.host} without an API key: anyone on the network could read "
-            "customers' documents. Set API_KEY in .env (or ALLOW_OPEN_ACCESS=true if this network is private)."
-        )
+    ensure_api_key(s)  # never listen on the network without a key
     uvicorn.run("app.main:app", host=s.host, port=s.port)
 
 

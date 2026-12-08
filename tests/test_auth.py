@@ -25,3 +25,21 @@ def test_refuses_network_without_key():
     assert open_to_network_without_key("0.0.0.0", "k", False) is False
     assert open_to_network_without_key("0.0.0.0", "", True) is False
     assert open_to_network_without_key("127.0.0.1", "", False) is False
+
+
+def test_key_is_generated_once_for_network_host(tmp_path):
+    from app.auth import ensure_api_key
+    from app.config import Settings
+
+    s = Settings(host="0.0.0.0", api_key="", storage_dir=tmp_path)
+    key = ensure_api_key(s)
+    assert key and s.api_key == key and len(key) == 48
+    assert (tmp_path / "api_key.txt").read_text().strip() == key
+
+    again = Settings(host="0.0.0.0", api_key="", storage_dir=tmp_path)
+    assert ensure_api_key(again) == key  # same key after a restart
+
+    assert ensure_api_key(Settings(host="127.0.0.1", api_key="", storage_dir=tmp_path)) is None
+    own = Settings(host="0.0.0.0", api_key="mine", storage_dir=tmp_path)
+    assert ensure_api_key(own) is None and own.api_key == "mine"
+    assert ensure_api_key(Settings(host="0.0.0.0", api_key="", allow_open_access=True, storage_dir=tmp_path)) is None

@@ -166,17 +166,17 @@ without code changes.
 
 Interactive docs at `/docs`. With `API_KEY` set, every `/v1` call needs the
 `X-API-Key` header; `/health` and the UI page stay open. Without a key the
-server only starts on 127.0.0.1 (see [DEPLOY.md](DEPLOY.md)).
+server generates one when it listens beyond 127.0.0.1 (see [DEPLOY.md](DEPLOY.md)).
 
 ## 9. Configuration (`.env`)
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `HOST`, `PORT` | `127.0.0.1`, 8100 | Where the server listens |
-| `API_KEY` | empty | Key for every `/v1` route; required when `HOST` is not 127.0.0.1 |
+| `API_KEY` | empty | Key for every `/v1` route; generated and saved in `STORAGE_DIR/api_key.txt` if empty while `HOST` is not 127.0.0.1 |
 | `ALLOW_OPEN_ACCESS` | false | Allow a network `HOST` without a key (private networks only) |
 | `DATABASE_URL` | `mysql+pymysql://root:@127.0.0.1:3306/id_verify` | MySQL connection; the database is created if missing |
-| `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | – | Docker Compose's own MySQL |
+| `MYSQL_PASSWORD` | built-in default | Docker Compose's own MySQL (not reachable from outside Docker) |
 | `STORAGE_DIR` | `./storage` | Uploads, samples, trained models |
 | `BUILTIN_MODELS_DIR` | `./models` | DocuGuard built-in `.pth` files |
 | `MAX_UPLOAD_MB` | 10 | Largest accepted image |
@@ -188,7 +188,7 @@ server only starts on 127.0.0.1 (see [DEPLOY.md](DEPLOY.md)).
 ## 10. Code map
 
 ```
-app/__main__.py                start the server (python -m app), refuses an open port without a key
+app/__main__.py                start the server (python -m app); generates a key for an open port
 app/main.py                    app, routes, /ui, /health, start-up
 app/auth.py                    optional API key
 app/config.py, db.py, models.py  settings, database, tables

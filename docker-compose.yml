@@ -1,39 +1,70 @@
+# Everything runs in Docker:   docker compose up -d --build
+# No .env needed. Every value below has a default; put overrides in a .env file next to this one.
+# Only the model files have to be copied into ./models first (see models/README.md).
+
 services:
   mysql:
     image: mysql:8.4
     environment:
       MYSQL_DATABASE: id_verify
       MYSQL_USER: id_verify
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
-    ports:
-      - "127.0.0.1:3309:3306"   # reachable from this computer only
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-id_verify_db_pw}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    # no published port: only the api container can reach MySQL
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
-      retries: 20
+      timeout: 5s
+      retries: 30
     restart: unless-stopped
 
   api:
-    build: .
-    env_file: .env
+    build:
+      context: .
+      args:
+        # CPU PyTorch by default. NVIDIA GPU: TORCH_INDEX=https://download.pytorch.org/whl/cu128
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
     environment:
-      DATABASE_URL: mysql+pymysql://id_verify:${MYSQL_PASSWORD}@mysql:3306/id_verify
+      DATABASE_URL: mysql+pymysql://id_verify:${MYSQL_PASSWORD:-id_verify_db_pw}@mysql:3306/id_verify
+      HOST: 0.0.0.0
+      PORT: 8100
+      # Empty = a key is generated on first start, saved in the storage volume and printed in the logs:
+      #   docker compose logs api | grep "generated key"
+      API_KEY: ${API_KEY:-}
+      ALLOW_OPEN_ACCESS: ${ALLOW_OPEN_ACCESS:-false}
       STORAGE_DIR: /data/storage
       BUILTIN_MODELS_DIR: /models
-      HOST: 0.0.0.0   # inside the container; set API_KEY in .env before publishing the port
-      PORT: 8100      # container port; the host port is PORT from .env
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+      # DocShield: LM Studio running on the Docker host by default
+      DOCSHIELD_ENABLED: ${DOCSHIELD_ENABLED:-true}
+      DOCSHIELD_BASE_URL: ${DOCSHIELD_BASE_URL:-http://host.docker.internal:1234}
+      DOCSHIELD_API_KEY: ${DOCSHIELD_API_KEY:-}
+      DOCSHIELD_MODEL: ${DOCSHIELD_MODEL:-docshield-7b}
+      DOCSHIELD_TIMEOUT: ${DOCSHIELD_TIMEOUT:-120}
+      DOCUGUARD_ENABLED: ${DOCUGUARD_ENABLED:-true}
+      MIN_ACTIVATE_VAL_ACC: ${MIN_ACTIVATE_VAL_ACC:-0.8}
+      MIN_ACTIVATE_SAMPLES: ${MIN_ACTIVATE_SAMPLES:-20}
+      DUPLICATE_MAX_DISTANCE: ${DUPLICATE_MAX_DISTANCE:-6}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach LM Studio on the host (Linux too)
     ports:
       - "${PORT:-8100}:8100"
     volumes:
-      - ./storage:/data/storage
+      - storage-data:/data/storage
       - ./models:/models:ro
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=10)"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
     restart: unless-stopped
 
 volumes:
   mysql-data:
+  storage-data:
