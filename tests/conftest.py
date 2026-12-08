@@ -107,6 +107,11 @@ def client(engines):
     from app.main import app
     with TestClient(app) as c:
         yield c
+    # let background training threads finish before their tables are dropped
+    import threading
+    for t in threading.enumerate():
+        if t.name.startswith("train-"):
+            t.join(timeout=30)
     db_module.Base.metadata.drop_all(db_module._engine)
 
 
