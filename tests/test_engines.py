@@ -75,3 +75,18 @@ def test_real_docuguard_models_run():
     assert out["binary"]["model"] == "builtin:vit:id_card"
     assert out["doc_type"]["predicted"] in ("ID Card", "Passport", "Driver License")
     assert out["verdict"] in ("real", "fake")
+
+
+def test_missing_models_message_says_what_is_there(tmp_path):
+    from app.engines.docuguard.pipeline import DocuGuardEngine, DocuGuardUnavailable
+    (tmp_path / "final_models").mkdir()
+    engine = DocuGuardEngine(tmp_path)
+    with pytest.raises(DocuGuardUnavailable, match="it contains: final_models/"):
+        engine.run(Image.new("RGB", (64, 64)), "passport", lambda stage, slug: None)
+    assert "does not exist" in DocuGuardEngine(tmp_path / "nope").missing_models_message()
+
+
+def test_docshield_401_explains_the_key():
+    with pytest.raises(DocShieldError, match="DOCSHIELD_API_KEY"):
+        make_client(lambda r: httpx.Response(401, json={"error": "token required"})).analyze(
+            b"x", "image/png", Image.new("RGB", (5, 5)))

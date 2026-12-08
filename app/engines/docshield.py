@@ -276,6 +276,12 @@ class DocShieldClient:
                     f"DocShield server is offline (HTTP {res.status_code} with a web page; "
                     "check that LM Studio and the tunnel are running)."
                 )
+            if res.status_code in (401, 403):
+                raise DocShieldError(
+                    f"DocShield server refused the request (HTTP {res.status_code}): it needs an API key. "
+                    "Set DOCSHIELD_API_KEY to the LM Studio API token (or turn off authentication in "
+                    f"LM Studio's server settings). Server said: {res.text[:200]}"
+                )
             raise DocShieldError(f"DocShield server returned {res.status_code}: {res.text[:300]}")
         try:
             raw = res.json()["choices"][0]["message"]["content"] or ""

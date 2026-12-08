@@ -60,6 +60,9 @@ class FakeDocuGuard:
     def status(self):
         return {"builtin_dir": "x", "builtin_found": [], "device": "cpu"}
 
+    def missing_models_message(self) -> str:
+        return "No DocuGuard model files found in x (test fake)."
+
 
 @pytest.fixture
 def engines():

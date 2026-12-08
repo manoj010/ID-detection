@@ -124,6 +124,19 @@ class DocuGuardEngine:
             return self._load(stage, arch, path), f"builtin:{arch}:{builtin_slug or 'doc_type'}"
         return None, None
 
+    def missing_models_message(self) -> str:
+        """Say what is actually in the models folder, so a wrong copy is easy to spot."""
+        d = self.builtin_dir
+        if not d.exists():
+            seen = "the folder does not exist"
+        else:
+            entries = sorted(p.name + ("/" if p.is_dir() else "") for p in d.iterdir() if p.name != "README.md")
+            seen = "it contains: " + ", ".join(entries[:10]) if entries else "it is empty"
+        return (
+            f"No DocuGuard model files found in {d} ({seen}). Copy the 8 .pth files listed in "
+            "models/README.md directly into the project's models/ folder (not a subfolder), then restart."
+        )
+
     def status(self) -> dict:
         return {
             "builtin_dir": str(self.builtin_dir),
@@ -151,9 +164,7 @@ class DocuGuardEngine:
 
         bin_model, bin_label = self._resolve("binary", slug, lookup)
         if bin_model is None:
-            raise DocuGuardUnavailable(
-                f"No forgery model available (built-in models not found in {self.builtin_dir})."
-            )
+            raise DocuGuardUnavailable(self.missing_models_message())
         out["fallback"] = bin_label.startswith("builtin:") and slug not in BUILTIN_SLUGS
         res = predict_with_tta(bin_model, image, self.device, getattr(bin_model, "label_map", BINARY_LABELS))
         out["binary"] = {**res, "model": bin_label}

@@ -28,6 +28,10 @@ async def lifespan(app: FastAPI):
         d.mkdir(parents=True, exist_ok=True)
     with session_factory()() as db:
         fail_interrupted_runs(db)
+    if s.docuguard_enabled:
+        found = get_engines().docuguard.status()["builtin_found"]
+        if not found:
+            log.warning(get_engines().docuguard.missing_models_message())
     yield
 
 
