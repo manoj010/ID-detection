@@ -4,5 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 storage/
-models/
+# model files are copied in by hand (too big for git); keep the folder and its README
+models/*
+!models/README.md
 *.pth

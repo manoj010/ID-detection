@@ -24,7 +24,7 @@ flagged documents, decide real or fake, and that decision becomes training data.
 | Layer | What is used |
 |---|---|
 | Language / runtime | Python 3.11 |
-| Web API | FastAPI, served by Uvicorn (port 8100) |
+| Web API | FastAPI, served by Uvicorn (`python -m app`, host and port from `.env`) |
 | Database | MySQL 8.4 through SQLAlchemy 2 and PyMySQL. Local: Laragon on 3306. Docker: its own MySQL on 3309 |
 | Settings | pydantic-settings, read from `.env` |
 | Image handling | Pillow (decode, EXIF rotation, resize, perceptual hash) |
@@ -32,7 +32,7 @@ flagged documents, decide real or fake, and that decision becomes training data.
 | HTTP client | httpx, for calls to the DocShield server |
 | Admin UI | Plain HTML, CSS and JavaScript served by the API at `/ui` (no build step) |
 | Tests | pytest with SQLite in memory and fake engines |
-| Packaging | `requirements.txt`, `Dockerfile`, `docker-compose.yml`, `start.bat` |
+| Packaging | `requirements.txt` (+ `requirements-dev.txt` for tests), `Dockerfile`, `docker-compose.yml`, `start.bat`, `start.sh` |
 
 ## 3. The engines
 
@@ -164,14 +164,19 @@ without code changes.
 | `GET /v1/models`, `POST /v1/models/{id}/activate` / `deactivate` | Model versions |
 | `GET /health` | Database, DocShield and model status |
 
-Interactive docs at `/docs`. No API key for now: the server listens on
-127.0.0.1 only.
+Interactive docs at `/docs`. With `API_KEY` set, every `/v1` call needs the
+`X-API-Key` header; `/health` and the UI page stay open. Without a key the
+server only starts on 127.0.0.1 (see [DEPLOY.md](DEPLOY.md)).
 
 ## 9. Configuration (`.env`)
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `HOST`, `PORT` | `127.0.0.1`, 8100 | Where the server listens |
+| `API_KEY` | empty | Key for every `/v1` route; required when `HOST` is not 127.0.0.1 |
+| `ALLOW_OPEN_ACCESS` | false | Allow a network `HOST` without a key (private networks only) |
 | `DATABASE_URL` | `mysql+pymysql://root:@127.0.0.1:3306/id_verify` | MySQL connection; the database is created if missing |
+| `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | – | Docker Compose's own MySQL |
 | `STORAGE_DIR` | `./storage` | Uploads, samples, trained models |
 | `BUILTIN_MODELS_DIR` | `./models` | DocuGuard built-in `.pth` files |
 | `MAX_UPLOAD_MB` | 10 | Largest accepted image |
@@ -183,7 +188,9 @@ Interactive docs at `/docs`. No API key for now: the server listens on
 ## 10. Code map
 
 ```
+app/__main__.py                start the server (python -m app), refuses an open port without a key
 app/main.py                    app, routes, /ui, /health, start-up
+app/auth.py                    optional API key
 app/config.py, db.py, models.py  settings, database, tables
 app/storage.py                 image validation and files on disk
 app/engines/docshield.py       DocShield client and Nepali prompt
@@ -207,8 +214,8 @@ tests/                         pytest suite
   dates only.
 - Duplicate detection catches re-sent files, not a fresh photo of the same card.
 - Training runs on CPU: fine for hundreds of images, slow for tens of thousands.
-- No API key, and images are not encrypted on disk. Both are needed before
-  real customer documents or a LianInbox connection.
+- Plain HTTP and images unencrypted on disk. Put HTTPS in front and encrypt
+  storage before real customer documents (see [DEPLOY.md](DEPLOY.md)).
 
 ## 12. Planned
 

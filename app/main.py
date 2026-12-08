@@ -1,11 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from app.auth import require_key
 from app.config import ROOT, get_settings
 from app.db import init_engine, session_factory
 from app.engines import get_engines
@@ -20,6 +21,8 @@ log = logging.getLogger("id-verify")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
+    if not s.api_key:
+        log.warning("API_KEY is empty: every /v1 route is open. Fine on 127.0.0.1, not on a network.")
     init_engine()
     for d in (s.uploads_dir, s.samples_dir, s.trained_models_dir):
         d.mkdir(parents=True, exist_ok=True)
@@ -30,9 +33,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
               description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline).")
-app.include_router(checks.router)
-app.include_router(training.router)
-app.include_router(models.router)
+for router in (checks.router, training.router, models.router):
+    app.include_router(router, dependencies=[Depends(require_key)])
 app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
 
 
@@ -60,4 +62,5 @@ def health():
         "docuguard": {"enabled": s.docuguard_enabled, "builtin_models": len(builtin["builtin_found"]),
                       "device": builtin["device"]},
         "doc_types": DOC_TYPES,
+        "auth_required": bool(s.api_key),
     }

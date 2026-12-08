@@ -8,15 +8,30 @@ const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', i
 let DOC_TYPES = []
 
 // ── API ─────────────────────────────────────────────────────────────────
+// The key is asked for only when the server has API_KEY set (see /health auth_required).
+const KEY = 'id-verify-api-key'
+let AUTH_REQUIRED = false
+const authHeaders = () => (AUTH_REQUIRED ? { 'X-API-Key': localStorage.getItem(KEY) || '' } : {})
+function askKey() {
+  const k = prompt('This server needs its API key (API_KEY in the server .env):')
+  if (k) { localStorage.setItem(KEY, k.trim()); location.reload() }
+}
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, opts)
+  const res = await fetch(path, { ...opts, headers: { ...authHeaders(), ...(opts.headers || {}) } })
+  if (res.status === 401) { askKey(); throw new Error('API key missing or wrong.') }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null
   if (!res.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail || res.statusText))
   return data
 }
 const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-const imgUrl = async (path) => path
+// <img> cannot send headers, so with a key the image is fetched and shown as a blob
+async function imgUrl(path) {
+  if (!AUTH_REQUIRED) return path
+  const res = await fetch(path, { headers: authHeaders() })
+  return res.ok ? URL.createObjectURL(await res.blob()) : ''
+}
 
 // ── Tabs ────────────────────────────────────────────────────────────────
 const loaders = { review: loadReview, training: loadTraining, models: loadModels }
@@ -29,6 +44,8 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
 // ── Health ──────────────────────────────────────────────────────────────
 async function loadHealth() {
   const h = await (await fetch('/health')).json()
+  AUTH_REQUIRED = !!h.auth_required
+  if (AUTH_REQUIRED && !localStorage.getItem(KEY)) askKey()
   DOC_TYPES = h.doc_types
   $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
   const ds = !h.docshield.enabled ? 'off' : h.docshield.reachable ? 'online' : h.docshield.configured ? 'unreachable' : 'not set'

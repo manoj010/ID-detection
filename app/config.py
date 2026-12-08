@@ -12,6 +12,14 @@ class Settings(BaseSettings):
 
     database_url: str = "mysql+pymysql://root:@127.0.0.1:3306/id_verify"
 
+    # Where the server listens. 127.0.0.1 = this computer only; 0.0.0.0 = the network.
+    host: str = "127.0.0.1"
+    port: int = 8100
+    # Optional key for every /v1 route (X-API-Key header). Empty = no key.
+    # The server will not listen beyond this computer without one unless ALLOW_OPEN_ACCESS=true.
+    api_key: str = ""
+    allow_open_access: bool = False
+
     storage_dir: Path = ROOT / "storage"
     builtin_models_dir: Path = ROOT / "models"
     max_upload_mb: int = 10

@@ -15,7 +15,7 @@ it runs on its own and nothing in omichat changes.
 | When training runs | Only when an admin starts it. Each run produces new model versions. A version goes live on its own only if it clears a minimum score and sample count and beats the active one; otherwise an admin can activate it by hand or switch back to an older version. |
 | Code reuse | DocuGuard's model loader, pipeline and trainer are **copied** into this repo (not imported from `final-project`), so this repo stands alone. |
 | Storage | **MySQL** for all records. Image files and trained `.pth` files on local disk; MySQL keeps their paths. |
-| Auth | None for now: the API listens on 127.0.0.1 only. Add an API key before exposing it to LianInbox or the network. |
+| Auth | Optional `API_KEY` (`X-API-Key` header) on every `/v1` route. Off on 127.0.0.1; the server refuses to listen on the network without it. |
 | Runtime | Python 3.11, FastAPI, runs on CPU. Local MySQL (Laragon, port 3306) for development; `docker-compose.yml` brings up its own MySQL on port 3309. |
 | Out of scope now | omichat changes, InsightFace, Cloudinary, OAuth, user accounts, PDF input. |
 
@@ -146,7 +146,7 @@ schema needs more than added columns.
 
 ## 5. API
 
-All routes under `/v1`, JSON responses, no auth for now.
+All routes under `/v1`, JSON responses, `X-API-Key` header when `API_KEY` is set.
 
 | Method & path | Purpose |
 |---|---|

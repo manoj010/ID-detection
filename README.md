@@ -4,57 +4,49 @@ An API that checks identity documents (citizenship, national ID, passport,
 driving licence…) with two engines in turn:
 
 1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible server (LM Studio).
-2. **DocuGuard**: a ViT pipeline (document type → real/fake → fraud type), copied from `final-project`.
+2. **DocuGuard**: a ViT pipeline (document type → real/fake → fraud type), copied from DocuGuard.
 
-A document either engine finds fake, or one an engine could not check, is
-**flagged for staff review**. Nothing is blocked automatically. Staff decisions
-and admin uploads become training data, and an admin starts training from the UI.
+Rule checks follow (duplicates, passport machine-readable lines, dates). A
+document that looks fake, or that could not be fully checked, is **flagged for
+staff review**. Nothing is blocked automatically. Staff decisions and admin
+uploads become training data, and an admin starts training from the UI.
 
-How it works (engines, flow, training): [docs/OVERVIEW.md](docs/OVERVIEW.md). Design decisions and the full API: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+| Doc | What's in it |
+|---|---|
+| [docs/OVERVIEW.md](docs/OVERVIEW.md) | How it works: technology, engines, flow, training |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Moving to another computer and opening a port |
+| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Design decisions and the full API |
+| [models/README.md](models/README.md) | The model files to copy in, with checksums |
 
-## Run locally (Windows)
-
-Needs Python 3.11 (`uv` installs it), a MySQL server (Laragon on 3306 works) and
-the DocuGuard model files in `models/`.
-
-### Model files
-
-The 8 built-in DocuGuard files (~560 MB) are not in git. Put them in `models/`:
-
-```
-resnet18_document_classifier_9k.pth   vit_document_classifier_9k.pth
-vit_id_card_binary_20k.pth            vit_id_card_fraud_type_20k.pth
-vit_passport_binary_20k.pth           vit_passport_fraud_type_20k.pth
-vit_drivers_license_binary_15k.pth    vit_drivers_license_fraud_type_15k.pth
-```
-
-They come from DocuGuard's `models/final_models`. Optional DiT-Base versions
-(`dit_*.pth`) are used too if placed there.
-
-### Start
+## Folder layout
 
 ```
-copy .env.example .env      # then set DOCSHIELD_*
-start.bat                   # creates .venv, installs, serves http://127.0.0.1:8100/ui/
+app/        API code (engines, rules, services, routes)
+ui/         admin UI served at /ui
+tests/      pytest suite
+docs/       documentation
+models/     built-in model files, copied in by hand (not in git)
+storage/    uploads, training images, trained models (created on start, not in git)
 ```
 
-or by hand:
+## Run
+
+Needs Python 3.11 (`uv` installs it), a MySQL 8 server and the model files in
+`models/`.
 
 ```
-uv venv --python 3.11 .venv
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
-.venv\Scripts\python.exe -m uvicorn app.main:app --port 8100
+Windows:  start.bat
+Linux:    ./start.sh
+Docker:   docker compose up -d --build     (includes MySQL)
 ```
 
-The `id_verify` database and its tables are created on first start.
+The first run creates `.env` from `.env.example`; set `DOCSHIELD_*` (and for
+Docker the MySQL passwords), then run again. The UI is at
+http://127.0.0.1:8100/ui/ and the API docs at http://127.0.0.1:8100/docs.
+The database and its tables are created on first start.
 
-## Run with Docker
-
-```
-docker compose up --build   # MySQL on host port 3309, API on 8100
-```
-
-The container reads the model files from `./models` and keeps uploads in `./storage`.
+By default the server listens on 127.0.0.1 with no key. To open a port, set
+`HOST=0.0.0.0` and `API_KEY`; see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Use the API
 
@@ -63,13 +55,14 @@ curl -F image=@citizenship-front.jpg -F doc_type=citizenship_front -F external_r
      http://127.0.0.1:8100/v1/checks
 ```
 
-The response has `verdict` (`likely_real` / `suspected_fake` / `inconclusive`),
-`flagged`, `flag_reasons`, and the full output of both engines. Interactive API
-docs: http://127.0.0.1:8100/docs.
+Add `-H "X-API-Key: <API_KEY>"` when the server has a key. The response has
+`verdict` (`likely_real` / `suspected_fake` / `inconclusive`), `flagged`,
+`flag_reasons`, the rule results and the full output of both engines.
 
 ## Tests
 
 ```
+uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest -q
 ```
 
