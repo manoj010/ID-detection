@@ -10,7 +10,7 @@ A document either engine finds fake, or one an engine could not check, is
 **flagged for staff review**. Nothing is blocked automatically. Staff decisions
 and admin uploads become training data, and an admin starts training from the UI.
 
-The design, API and tables are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+How it works (engines, flow, training): [docs/OVERVIEW.md](docs/OVERVIEW.md). Design decisions and the full API: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Run locally (Windows)
 
