@@ -2,14 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
 from app.db import get_db
 from app.engines import get_engines
 from app.models import TrainedModel
 from app.services import registry
 from app.services.checks import iso
 
-router = APIRouter(prefix="/v1/models", tags=["models"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/v1/models", tags=["models"])
 
 
 def model_out(m: TrainedModel) -> dict:

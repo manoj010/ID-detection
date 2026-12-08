@@ -15,7 +15,7 @@ it runs on its own and nothing in omichat changes.
 | When training runs | Only when an admin starts it. Each run produces new model versions; an admin can switch back to an older version. |
 | Code reuse | DocuGuard's model loader, pipeline and trainer are **copied** into this repo (not imported from `final-project`), so this repo stands alone. |
 | Storage | **MySQL** for all records. Image files and trained `.pth` files on local disk; MySQL keeps their paths. |
-| Auth | Two keys in the `X-API-Key` header: a **client key** (LianInbox: create and read checks) and an **admin key** (everything, including review and training). |
+| Auth | None for now: the API listens on 127.0.0.1 only. Add an API key before exposing it to LianInbox or the network. |
 | Runtime | Python 3.11, FastAPI, runs on CPU. Local MySQL (Laragon, port 3306) for development; `docker-compose.yml` brings up its own MySQL on port 3309. |
 | Out of scope now | omichat changes, InsightFace, Cloudinary, OAuth, user accounts, PDF input. |
 
@@ -108,25 +108,25 @@ the schema starts changing under real data.
 
 ## 5. API
 
-All routes under `/v1`, JSON responses, `X-API-Key` header.
+All routes under `/v1`, JSON responses, no auth for now.
 
-| Method & path | Key | Purpose |
-|---|---|---|
-| `GET /health` | none | liveness, plus whether DocShield and the models are reachable |
-| `POST /v1/checks` | client | multipart: `image`, `doc_type?`, `external_ref?` → full check result |
-| `GET /v1/checks/{id}` | client | one check |
-| `GET /v1/checks/{id}/image` | client | the stored image |
-| `GET /v1/checks` | admin | list; filters `flagged`, `review_status`, `doc_type`, `external_ref`; paged |
-| `POST /v1/checks/{id}/review` | admin | staff decision → training sample |
-| `GET /v1/training/samples` | admin | list samples + per-doc-type summary and readiness |
-| `POST /v1/training/samples` | admin | upload labelled images |
-| `DELETE /v1/training/samples/{id}` | admin | remove a sample |
-| `GET /v1/training/samples/{id}/image` | admin | sample image |
-| `POST /v1/training/runs` | admin | start training |
-| `GET /v1/training/runs` / `{id}` | admin | progress and history |
-| `GET /v1/models` | admin | built-in and trained models, which is active |
-| `POST /v1/models/{id}/activate` | admin | switch to this version |
-| `POST /v1/models/{id}/deactivate` | admin | go back to the built-in model |
+| Method & path | Purpose |
+|---|---|
+| `GET /health` | liveness, plus whether DocShield and the models are reachable |
+| `POST /v1/checks` | multipart: `image`, `doc_type?`, `external_ref?` → full check result |
+| `GET /v1/checks/{id}` | one check |
+| `GET /v1/checks/{id}/image` | the stored image |
+| `GET /v1/checks` | list; filters `flagged`, `review_status`, `doc_type`, `external_ref`; paged |
+| `POST /v1/checks/{id}/review` | staff decision → training sample |
+| `GET /v1/training/samples` | list samples + per-doc-type summary and readiness |
+| `POST /v1/training/samples` | upload labelled images |
+| `DELETE /v1/training/samples/{id}` | remove a sample |
+| `GET /v1/training/samples/{id}/image` | sample image |
+| `POST /v1/training/runs` | start training |
+| `GET /v1/training/runs` / `{id}` | progress and history |
+| `GET /v1/models` | built-in and trained models, which is active |
+| `POST /v1/models/{id}/activate` | switch to this version |
+| `POST /v1/models/{id}/deactivate` | go back to the built-in model |
 
 `doc_type` values: `citizenship`, `national_id`, `passport`,
 `drivers_license`, `id_card`, `other`. Unknown values are slugified and kept,
@@ -157,8 +157,7 @@ so new document types can be added without code changes.
 
 ## 6. Admin UI (`/ui`)
 
-Plain HTML + JS served by the API (no build step). Asks for the admin key once
-and keeps it in the browser.
+Plain HTML + JS served by the API (no build step).
 
 1. **Check**: upload an image, pick the doc type, see both engines' results,
    the suspicious regions drawn on the image, and the combined verdict.
@@ -176,7 +175,6 @@ app/
   config.py          settings from .env
   db.py              SQLAlchemy engine/session
   models.py          ORM tables
-  auth.py            client/admin key checks
   storage.py         image validation + saving
   engines/
     docshield.py     DocShield client (server-side port of docshield-checker/src/api.js)
@@ -197,8 +195,6 @@ storage/             uploads/, samples/, models/   (gitignored)
 
 ```
 DATABASE_URL=mysql+pymysql://root:@127.0.0.1:3306/id_verify
-CLIENT_API_KEY=…
-ADMIN_API_KEY=…
 STORAGE_DIR=./storage
 BUILTIN_MODELS_DIR=D:/intopros/final-project/models/final_models
 DOCSHIELD_ENABLED=true

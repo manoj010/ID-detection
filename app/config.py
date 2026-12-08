@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
     database_url: str = "mysql+pymysql://root:@127.0.0.1:3306/id_verify"
-    client_api_key: str = ""
-    admin_api_key: str = ""
 
     storage_dir: Path = ROOT / "storage"
     builtin_models_dir: Path = ROOT / "models"

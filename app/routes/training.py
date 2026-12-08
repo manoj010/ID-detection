@@ -7,14 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import storage
-from app.auth import require_admin
 from app.db import get_db
 from app.models import TrainingRun, TrainingSample
 from app.routes.checks import read_upload
 from app.services import training
 from app.services.checks import iso, normalize_doc_type, normalize_fraud_type
 
-router = APIRouter(prefix="/v1/training", tags=["training"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/v1/training", tags=["training"])
 
 
 def sample_out(s: TrainingSample) -> dict:

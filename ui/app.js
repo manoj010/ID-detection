@@ -1,5 +1,4 @@
-// ID Verify admin UI. Talks to the API with the admin key kept in localStorage.
-const KEY = 'id-verify-admin-key'
+// ID Verify admin UI.
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -10,25 +9,14 @@ let DOC_TYPES = []
 
 // ── API ─────────────────────────────────────────────────────────────────
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'X-API-Key': localStorage.getItem(KEY) || '', ...(opts.headers || {}) } })
-  if (res.status === 401) { askKey(); throw new Error('Admin key missing or wrong.') }
+  const res = await fetch(path, opts)
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null
   if (!res.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail || res.statusText))
   return data
 }
 const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-async function imgUrl(path) {
-  const res = await fetch(path, { headers: { 'X-API-Key': localStorage.getItem(KEY) || '' } })
-  return res.ok ? URL.createObjectURL(await res.blob()) : ''
-}
-
-function askKey() {
-  const d = $('#key-dialog')
-  if (!d.open) d.showModal()
-}
-$('#key-form').addEventListener('submit', () => { localStorage.setItem(KEY, $('#key-input').value.trim()); location.reload() })
-$('#change-key').addEventListener('click', askKey)
+const imgUrl = async (path) => path
 
 // ── Tabs ────────────────────────────────────────────────────────────────
 const loaders = { review: loadReview, training: loadTraining, models: loadModels }
@@ -219,5 +207,4 @@ async function loadModels() {
   } catch (err) { $('#models').innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
 
-if (!localStorage.getItem(KEY)) askKey()
 loadHealth()

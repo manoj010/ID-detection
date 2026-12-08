@@ -8,8 +8,6 @@ import pytest
 _TMP = Path(tempfile.mkdtemp(prefix="idverify-test-"))
 os.environ.update({
     "DATABASE_URL": "sqlite://",
-    "CLIENT_API_KEY": "client-key",
-    "ADMIN_API_KEY": "admin-key",
     "STORAGE_DIR": str(_TMP / "storage"),
     "BUILTIN_MODELS_DIR": str(_TMP / "no-models"),
     "DOCSHIELD_BASE_URL": "http://docshield.test",
@@ -22,8 +20,7 @@ from app import db as db_module  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.engines import Engines, set_engines  # noqa: E402
 
-CLIENT = {"X-API-Key": "client-key"}
-ADMIN = {"X-API-Key": "admin-key"}
+CLIENT = ADMIN = {}  # no API keys for now
 
 
 class FakeDocShield:

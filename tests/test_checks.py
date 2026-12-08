@@ -2,13 +2,6 @@ from app.services.checks import combine
 from tests.conftest import ADMIN, CLIENT, upload_check
 
 
-def test_keys_are_required(client):
-    assert client.post("/v1/checks").status_code in (401, 422)
-    assert client.get("/v1/checks", headers=CLIENT).status_code == 401  # list is admin only
-    assert client.get("/v1/checks", headers=ADMIN).status_code == 200
-    assert client.get("/v1/checks", headers={"X-API-Key": "nope"}).status_code == 401
-
-
 def test_both_real_is_likely_real(client, engines):
     res = upload_check(client, doc_type="Passport", external_ref="kyc-1")
     assert res.status_code == 201, res.text
@@ -74,12 +67,6 @@ def test_review_creates_one_training_sample_and_updates_it(client):
     s = samples["items"][0]
     assert (s["label"], s["fraud_type"], s["source"], s["check_id"]) == ("real", None, "review", check["id"])
     assert client.get(s["image_url"], headers=ADMIN).status_code == 200
-
-
-def test_review_needs_admin(client):
-    check = upload_check(client).json()
-    res = client.post(f"/v1/checks/{check['id']}/review", headers=CLIENT, json={"label": "real", "doc_type": "passport"})
-    assert res.status_code == 401
 
 
 def test_queue_lists_pending_flagged_first(client, engines):

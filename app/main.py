@@ -20,8 +20,6 @@ log = logging.getLogger("id-verify")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
-    if not s.admin_api_key:
-        log.warning("ADMIN_API_KEY is empty: admin routes and the UI are locked until it is set.")
     init_engine()
     for d in (s.uploads_dir, s.samples_dir, s.trained_models_dir):
         d.mkdir(parents=True, exist_ok=True)

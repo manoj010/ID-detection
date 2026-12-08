@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import storage
-from app.auth import require_admin, require_client
 from app.config import get_settings
 from app.db import get_db
 from app.models import Check, TrainingSample
@@ -42,7 +41,6 @@ def create_check(
     external_ref: Optional[str] = Form(None, description="Your own reference, e.g. a KYC submission id"),
     source: Literal["api", "ui"] = Form("api"),
     db: Session = Depends(get_db),
-    who: str = Depends(require_client),
 ):
     content = read_upload(image)
     try:
@@ -61,7 +59,6 @@ def list_checks(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    _: str = Depends(require_admin),
 ):
     q = select(Check)
     if flagged is not None:
@@ -84,12 +81,12 @@ def list_checks(
 
 
 @router.get("/{check_id}")
-def get_check(check_id: str, db: Session = Depends(get_db), _: str = Depends(require_client)):
+def get_check(check_id: str, db: Session = Depends(get_db)):
     return svc.serialize(_get(db, check_id), _sample_id(db, check_id))
 
 
 @router.get("/{check_id}/image")
-def get_check_image(check_id: str, db: Session = Depends(get_db), _: str = Depends(require_client)):
+def get_check_image(check_id: str, db: Session = Depends(get_db)):
     check = _get(db, check_id)
     path = storage.absolute(check.image_path)
     if not path.exists():
@@ -106,7 +103,7 @@ class ReviewIn(BaseModel):
 
 
 @router.post("/{check_id}/review")
-def review_check(check_id: str, body: ReviewIn, db: Session = Depends(get_db), _: str = Depends(require_admin)):
+def review_check(check_id: str, body: ReviewIn, db: Session = Depends(get_db)):
     check = _get(db, check_id)
     try:
         sample = svc.review(db, check, label=body.label, doc_type=body.doc_type, fraud_type=body.fraud_type,
