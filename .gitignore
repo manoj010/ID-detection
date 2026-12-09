@@ -8,3 +8,9 @@ storage/
 models/*
 !models/README.md
 *.pth
+# the model pack: only its README and scripts are tracked (the files are shared by download)
+model-pack/**/*.pth
+model-pack/**/*.onnx
+model-pack/**/*.gguf
+model-pack/**/*.bin
+model-pack/**/*.safetensors

@@ -13,6 +13,7 @@
       <button data-tab="check" class="active">Check</button>
       <button data-tab="review">Review</button>
       <button data-tab="customers">Customers</button>
+      <button data-tab="rules">Rules</button>
       <button data-tab="training">Training</button>
       <button data-tab="models">Models</button>
     </nav>
@@ -58,6 +59,50 @@
       <div class="split">
         <ul id="customer-list" class="list"></ul>
         <div id="customer-detail"><p class="muted">Pick a customer on the left.</p></div>
+      </div>
+    </section>
+
+    <!-- RULES: what DocShield is told, and tests on the fields it reads -->
+    <section id="tab-rules" class="tab">
+      <p class="muted">Rules steer every check. <b>Instructions</b> are added to what DocShield is asked (it follows them loosely).
+        <b>Field tests</b> run in code on the values DocShield read, so they are reliable: a failed test flags the check.</p>
+      <div id="rules-list"></div>
+      <form id="rule-form" class="card">
+        <h2 id="rule-form-title">Add a rule</h2>
+        <div class="row-form">
+          <label>Type <select name="kind"><option value="prompt">Instruction for DocShield</option><option value="field">Field test (in code)</option></select></label>
+          <label>Name <input name="name" required maxlength="191" placeholder="e.g. Seal must be round" /></label>
+          <label>Applies to <select name="doc_type" id="rule-doc-type"></select></label>
+        </div>
+        <label><span id="rule-text-label">Instruction</span>
+          <textarea name="text" rows="3" maxlength="1000" placeholder="Plain words, e.g. The name must be written next to the label Full Name."></textarea></label>
+        <div class="row-form field-only">
+          <label>Field(s) <input name="field" list="rule-fields" placeholder="full_name_en or * for all" /></label>
+          <label>Test <select name="op" id="rule-op"></select></label>
+          <label>Value <input name="pattern" placeholder="regular expression / number" /></label>
+          <label>If it fails <select name="severity"><option value="fail">Flag as suspected fake</option><option value="warn">Needs a person to look</option><option value="note">Note only</option></select></label>
+        </div>
+        <datalist id="rule-fields"></datalist>
+        <p class="muted" id="rule-op-help"></p>
+        <div class="row-form">
+          <button type="submit" id="rule-save">Add rule</button>
+          <button type="button" class="secondary" id="rule-cancel" hidden>Cancel edit</button>
+          <span id="rule-msg" class="muted"></span>
+        </div>
+      </form>
+      <div class="grid2">
+        <div class="card">
+          <h2>Try the field tests</h2>
+          <p class="muted">Type values as DocShield would read them (JSON). Nothing is saved.</p>
+          <textarea id="try-fields" rows="5">{"full_name_en": "Prabin Bhattarai", "other_numbers": ["01-000000000 (0000000000)"]}</textarea>
+          <div class="row-form"><label>Document <select id="try-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="try-run">Run</button></div>
+          <div id="try-out"></div>
+        </div>
+        <div class="card">
+          <h2>What DocShield is asked</h2>
+          <div class="row-form"><label>Document <select id="preview-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="preview-run" class="secondary">Show</button></div>
+          <pre id="preview-out" class="qr-text"></pre>
+        </div>
       </div>
     </section>
 

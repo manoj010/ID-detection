@@ -1,6 +1,7 @@
 # Built-in DocuGuard models
 
-The model files are too big for git, so copy them into this folder by hand.
+The model files are too big for git. They come in the [model pack](../model-pack/README.md);
+`model-pack/install.ps1` (or `.sh`) copies them here. Copying by hand works too.
 ID Verify reads them from here (`BUILTIN_MODELS_DIR=./models`).
 
 | File | Stage | SHA-256 |

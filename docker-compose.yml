@@ -49,6 +49,8 @@ services:
       MIN_ACTIVATE_SAMPLES: ${MIN_ACTIVATE_SAMPLES:-20}
       DUPLICATE_MAX_DISTANCE: ${DUPLICATE_MAX_DISTANCE:-6}
       FACE_ENABLED: ${FACE_ENABLED:-true}
+      # InsightFace models: ./storage/insightface on the host (filled by model-pack/install; downloaded on first use if empty)
+      FACE_MODELS_DIR: /data/insightface
       # Background checks (mode=async) and signed result callbacks
       CHECK_WORKERS: ${CHECK_WORKERS:-2}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
@@ -59,6 +61,7 @@ services:
     volumes:
       - storage-data:/data/storage
       - ./models:/models:ro
+      - ./storage/insightface:/data/insightface
     depends_on:
       mysql:
         condition: service_healthy

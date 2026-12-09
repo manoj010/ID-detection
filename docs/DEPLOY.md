@@ -5,8 +5,8 @@
 | Item | How |
 |---|---|
 | Code | `git clone git@github.com:manoj010/ID-detection.git` |
-| Model files (8 × `.pth`, ~560 MB) | Not in git. Copy them into `models/` by hand (USB, network share, private drive) and check the hashes in [models/README.md](../models/README.md) |
-| Face model (InsightFace `buffalo_l`, ~280 MB) | Nothing to do: downloads on the first check into the storage volume and stays there. Offline machine: copy `storage/insightface/models/buffalo_l/` from another install |
+| Model files (8 × `.pth`, ~560 MB) | Not in git. Get the [model pack](../model-pack/README.md) (one download), unzip it into `model-pack/` and run `model-pack/install.ps1` (or `.sh`): it copies them into `models/` and checks the hashes |
+| Face model (InsightFace `buffalo_l`, ~280 MB) | Included in the model pack (installed to `storage/insightface/`, which Docker mounts). Without it, it downloads on the first check and stays there |
 | Settings | Nothing to do for Docker: every setting has a default in `docker-compose.yml`. Overrides go in an optional `.env` (section 3) |
 | Old data | Not needed: this machine only has test data |
 

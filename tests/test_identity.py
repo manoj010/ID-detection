@@ -226,7 +226,7 @@ def test_gender_words():
 def test_nid_back_cannot_carry_a_name(client, engines):
     """The NID back prints the address; a name read from it must not be compared."""
     send(client, engines, NID, face_like(1.0, 1), (1, 1, 1), "national_id_front")
-    back = send(client, engines, {"full_name_en": "Shahid Lakhan", "father_name": "Rural Municipality - 1, Gorkha",
+    back = send(client, engines, {"full_name_en": "Shahid Lakhan", "father_name": "Rural Municipality, Gorkha",
                                   "citizenship_number": "27-01-75-01234"}, None, (2, 2, 2), "national_id_back")
     doc = back["rules"]["identity"]["documents"][0]
     assert set(doc["fields"]) == {"citizenship_number"}

@@ -16,7 +16,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import duplicates, faces, identity, qr
+from app.services import duplicates, faces, identity, instructions, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -123,6 +123,8 @@ def process_check(db: Session, check: Check) -> Check:
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
     timings: dict[str, int] = {}
+    prompt_rules = instructions.prompt_instructions(db, hint)
+    field_tests = instructions.active_rules(db, hint, "field")
 
     def timed(name, fn, *args):
         t = time.monotonic()
@@ -133,7 +135,7 @@ def process_check(db: Session, check: Check) -> Check:
 
     # DocShield (a remote LLM, 25-40 s) runs while the local engines work
     with ThreadPoolExecutor(max_workers=1) as pool:
-        ds_future = (pool.submit(timed, "docshield", engines.docshield.analyze, content, check.image_mime, image, hint)
+        ds_future = (pool.submit(timed, "docshield", engines.docshield.analyze, content, check.image_mime, image, hint, prompt_rules)
                      if settings.docshield_enabled else None)
         if ds_future is None:
             notes.append("docshield_disabled")
@@ -163,10 +165,14 @@ def process_check(db: Session, check: Check) -> Check:
                 docshield_error = str(exc)
 
     ds_fields = (docshield or {}).get("fields")
+    field_result = field_rules.check(ds_fields, hint) if docshield else None
+    if field_result:
+        field_result["issues"] += instructions.check_fields(field_tests, ds_fields)
     rules = {
         "duplicates": duplicates.find(db, phash=check.phash, sha256=check.image_sha256, external_ref=ref,
                                       max_distance=settings.duplicate_max_distance, exclude_id=check.id),
-        "fields": field_rules.check(ds_fields, hint) if docshield else None,
+        "fields": field_result,
+        "instructions": [r["name"] for r in prompt_rules],
         "face": face,
         "qr": qr.read(image, hint, ds_fields),
     }

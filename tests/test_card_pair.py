@@ -41,7 +41,7 @@ def test_qr_on_nid_back_is_read_and_numbers_checked(client, engines):
 
 
 def test_printed_number_missing_from_qr_is_a_note(client, engines):
-    body = send_back(client, engines, {"citizenship_number": "11-11-11-11111"}, "CC:27017601178")
+    body = send_back(client, engines, {"citizenship_number": "27-01-76-01179"}, "CC:27017601178")
     assert body["rules"]["qr"]["numbers_in_qr"] == {"citizenship_number": False}
     assert "qr_number_not_found" in body["notes"] and body["flagged"] is False
 

@@ -28,7 +28,7 @@ class FakeDocShield:
 
     def __init__(self):
         self.result = {"verdict": "real", "confidence": 90, "summary": "ok", "real_indicators": ["clean"],
-                       "fake_indicators": [], "regions": []}
+                       "fake_indicators": [], "regions": [], "fields": {"full_name_en": "Ram Sharma"}}
         self.error = None
 
     def ping(self):
@@ -38,8 +38,9 @@ class FakeDocShield:
         return {"configured": True, "working": True, "probe": {"ok": True, "error": None, "at": None, "latency_ms": 1},
                 "last_ok_at": None, "last_error": None, "last_error_at": None}
 
-    def analyze(self, content, mime, img, doc_type=None):
+    def analyze(self, content, mime, img, doc_type=None, instructions=None):
         self.doc_type = doc_type
+        self.instructions = instructions
         if self.error:
             raise RuntimeError(self.error)
         return dict(self.result)

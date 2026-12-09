@@ -21,7 +21,7 @@ def test_docshield_fake_flags_for_review(client, engines):
     body = upload_check(client, doc_type="citizenship").json()
     assert body["verdict"] == "suspected_fake"
     assert body["flagged"] is True
-    assert body["flag_reasons"] == ["docshield_fake"]
+    assert body["flag_reasons"][0] == "docshield_fake"
     assert "docuguard_not_trained_for:citizenship" in body["notes"]
 
 

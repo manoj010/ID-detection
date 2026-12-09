@@ -17,7 +17,9 @@ uploads become training data, and an admin starts training from the UI.
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Moving to another computer and opening a port |
 | [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Design decisions and the full API |
 | [docs/CUSTOMERS.md](docs/CUSTOMERS.md) | How staff use the Customers view |
-| [models/README.md](models/README.md) | The model files to copy in, with checksums |
+| [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
+| [model-pack/README.md](model-pack/README.md) | The model files (DocuGuard, InsightFace, DocShield): where to get them and where they go |
+| [models/README.md](models/README.md) | The DocuGuard files, with checksums |
 
 ## Folder layout
 
@@ -26,13 +28,15 @@ app/        API code (engines, rules, services, routes)
 ui/         admin UI served at /ui
 tests/      pytest suite
 docs/       documentation
-models/     built-in model files, copied in by hand (not in git)
+model-pack/ the downloadable model files + install script (files not in git)
+models/     DocuGuard model files, filled by model-pack/install (not in git)
 storage/    uploads, training images, trained models (created on start, not in git)
 ```
 
 ## Run
 
-**Docker (recommended).** Copy the model files into `models/`, then:
+**Docker (recommended).** Get the model files first: unzip the [model pack](model-pack/README.md)
+into `model-pack/` and run `model-pack/install.ps1` (Windows) or `model-pack/install.sh`. Then:
 
 ```
 docker compose up -d --build

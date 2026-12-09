@@ -1,0 +1,278 @@
+"""Rules and instructions that steer the checks.
+
+Two kinds, both set from the API/UI and stored in the `rules` table:
+
+  prompt  text added to what DocShield is asked. A 7B vision model follows these loosely,
+          so they guide it but cannot be relied on alone.
+  field   a test run in code on the fields DocShield read from the document. Reliable: a failed
+          test adds an issue (fail = suspected fake, warn = needs a person, note = shown only).
+
+The defaults below are copied into the table on start-up. Staff can switch them off or edit them,
+but not delete them (a deleted default would come back on the next start).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.engines.docshield import FIELD_KEYS
+from app.models import Rule
+
+KINDS = ("prompt", "field")
+SEVERITIES = ("fail", "warn", "note")
+
+# op -> (what it checks, needs an argument?)
+OPS = {
+    "required": ("The field must not be empty", False),
+    "no_digits": ("The field must contain no digits (for names)", False),
+    "no_placeholder": ("No placeholder values: 0000000000, 1111111, SAMPLE, XXXX…", False),
+    "matches": ("The field must match this regular expression", True),
+    "not_matches": ("The field must NOT match this regular expression", True),
+    "min_length": ("The field must be at least this many characters", True),
+}
+# Fields a rule can test: the ones DocShield reads, plus the list of other numbers on the card
+RULE_FIELDS = [*FIELD_KEYS, "other_numbers"]
+
+MAX_VALUE = 300  # characters of a value that custom regular expressions are run on
+
+# Shipped rules. `builtin_key` identifies them; they are only added when missing.
+DEFAULT_RULES: list[dict] = [
+    {
+        "builtin_key": "names_are_names", "kind": "prompt", "doc_type": None,
+        "name": "Name fields hold names",
+        "text": "Every name field (the holder's full name, father's, mother's and grandfather's name) must hold a "
+                "person's name: letters only. A number, a code, a date or a place in a name field is a sign of forgery.",
+    },
+    {
+        "builtin_key": "values_match_labels", "kind": "prompt", "doc_type": None,
+        "name": "Values sit under their own label",
+        "text": "Each value must sit next to or under its own printed label. A name where a place is expected (or the "
+                "reverse), a date in a number field, or text shifted into the wrong field is a sign of forgery.",
+    },
+    {
+        "builtin_key": "no_placeholder_text", "kind": "prompt", "doc_type": None,
+        "name": "No template placeholders",
+        "text": "Numbers must look real. A number made of zeros or one repeated digit (0000000000, 1111111111), a "
+                "counting sequence (123456789), or words such as SAMPLE, TEST or XXXX are placeholders left over from "
+                "a template: treat the document as forged.",
+    },
+    {
+        "builtin_key": "dates_agree", "kind": "prompt", "doc_type": None,
+        "name": "Dates agree",
+        "text": "A B.S. date and an A.D. date printed together must be the same day (the A.D. year is the B.S. year "
+                "minus 56 or 57). The issue date cannot be before the birth date.",
+    },
+    {
+        "builtin_key": "photo_blends", "kind": "prompt", "doc_type": None,
+        "name": "Photo belongs to the card",
+        "text": "The holder's photo must have the same print quality, colour tone, sharpness and paper texture as the "
+                "rest of the document. A sharper, brighter or differently lit portrait on an older looking template "
+                "suggests the photo was replaced.",
+    },
+    {
+        "builtin_key": "citizenship_layout", "kind": "prompt", "doc_type": "citizenship",
+        "name": "Citizenship certificate layout",
+        "text": "A citizenship certificate lists the certificate number, the full name (Nepali and English), the place "
+                "of birth (district, municipality, ward), the permanent address, the parents' names, the issuing office "
+                "and an officer's signature and stamp. A Non-Resident Nepali certificate also lists the foreign passport "
+                "number, the country of nationality and the ancestral details (father, mother, grandfather) with real "
+                "citizenship numbers. Blank, zero-filled or missing sections are suspicious.",
+    },
+    {
+        "builtin_key": "names_no_digits", "kind": "field", "doc_type": None,
+        "name": "Names contain no digits",
+        "field": "full_name_en,full_name_np,father_name,mother_name,grandfather_name", "op": "no_digits",
+        # warn, not fail: a digit in a name is often the model copying an address line, so a person looks
+        "severity": "warn", "text": "A name field contains digits.",
+    },
+    {
+        "builtin_key": "no_placeholder_values", "kind": "field", "doc_type": None,
+        "name": "No placeholder values",
+        "field": "*", "op": "no_placeholder",
+        "severity": "fail", "text": "A field holds a placeholder (all zeros, a repeated digit, or sample text).",
+    },
+    {
+        "builtin_key": "citizenship_name_required", "kind": "field", "doc_type": "citizenship",
+        "name": "Citizenship certificate shows the holder's name",
+        "field": "full_name_en,full_name_np", "op": "required",
+        "severity": "warn", "text": "No holder name could be read.",
+    },
+]
+
+
+# ── Storage ──────────────────────────────────────────────────────────────
+
+def seed_defaults(db: Session) -> int:
+    """Add the shipped rules that are missing. Existing ones (edited or switched off) are left alone."""
+    have = set(db.scalars(select(Rule.builtin_key).where(Rule.builtin_key.is_not(None))).all())
+    added = 0
+    for d in DEFAULT_RULES:
+        if d["builtin_key"] in have:
+            continue
+        db.add(Rule(enabled=True, created_by="default", **{k: v for k, v in d.items()}))
+        added += 1
+    if added:
+        db.commit()
+    return added
+
+
+def applies(rule: Rule, doc_type: str | None) -> bool:
+    """A rule with no document type applies to everything; "citizenship" covers both sides."""
+    if not rule.doc_type:
+        return True
+    dt = (doc_type or "").strip()
+    return dt == rule.doc_type or dt.startswith(rule.doc_type + "_")
+
+
+def active_rules(db: Session, doc_type: str | None, kind: str) -> list[Rule]:
+    rows = db.scalars(select(Rule).where(Rule.kind == kind, Rule.enabled.is_(True)).order_by(Rule.created_at, Rule.name)).all()
+    return [r for r in rows if applies(r, doc_type)]
+
+
+def prompt_instructions(db: Session, doc_type: str | None) -> list[dict]:
+    """What goes to DocShield: [{name, text}] for the enabled prompt rules that apply."""
+    return [{"name": r.name, "text": r.text} for r in active_rules(db, doc_type, "prompt")]
+
+
+# ── Validation ───────────────────────────────────────────────────────────
+
+def clean(data: dict) -> dict:
+    """Validate and tidy the fields of a rule. Raises ValueError with a message for the user."""
+    out = dict(data)
+    out["name"] = (out.get("name") or "").strip()
+    if not out["name"]:
+        raise ValueError("A rule needs a name.")
+    if out.get("kind") not in KINDS:
+        raise ValueError("kind must be 'prompt' or 'field'.")
+    if out.get("severity", "fail") not in SEVERITIES:
+        raise ValueError("severity must be fail, warn or note.")
+    out["severity"] = out.get("severity", "fail")
+    out["text"] = (out.get("text") or "").strip()
+    dt = re.sub(r"[^a-z0-9]+", "_", (out.get("doc_type") or "").strip().lower()).strip("_")
+    out["doc_type"] = dt or None
+
+    if out["kind"] == "prompt":
+        if not out["text"]:
+            raise ValueError("Write the instruction for DocShield.")
+        if len(out["text"]) > 1000:
+            raise ValueError("Keep the instruction under 1000 characters; a long prompt slows DocShield down.")
+        out.update(field=None, op=None, pattern=None)
+        return out
+
+    fields = [f.strip() for f in (out.get("field") or "").split(",") if f.strip()]
+    if not fields:
+        raise ValueError("Pick the field(s) to test, or * for all.")
+    bad = [f for f in fields if f != "*" and f not in RULE_FIELDS]
+    if bad:
+        raise ValueError(f"Unknown field(s): {', '.join(bad)}.")
+    out["field"] = ",".join(fields)
+    op = out.get("op")
+    if op not in OPS:
+        raise ValueError(f"op must be one of: {', '.join(OPS)}.")
+    pattern = (out.get("pattern") or "").strip()
+    if OPS[op][1] and not pattern:
+        raise ValueError(f"'{op}' needs a value (a regular expression, or a number for min_length).")
+    if op in ("matches", "not_matches"):
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ValueError(f"Not a valid regular expression: {exc}.") from exc
+    if op == "min_length" and not pattern.isdigit():
+        raise ValueError("min_length needs a whole number.")
+    out["pattern"] = pattern or None
+    out["text"] = out["text"] or f"{out['name']} failed."
+    return out
+
+
+# ── Field tests ──────────────────────────────────────────────────────────
+
+_PLACEHOLDER_WORDS = re.compile(r"\b(x{3,}|sample|specimen|dummy|lorem|ipsum|test(?:ing)?)\b", re.I)
+
+
+def _digits(value: str) -> str:
+    """The digits in a value, Devanagari ones turned into 0-9."""
+    out = []
+    for ch in value:
+        if ch.isdigit():
+            try:
+                out.append(str(unicodedata.digit(ch)))
+            except ValueError:
+                pass
+    return "".join(out)
+
+
+def is_placeholder(value: str) -> bool:
+    """All zeros or one digit repeated (>= 85% of 8+ digits), a straight counting run, or sample text."""
+    if _PLACEHOLDER_WORDS.search(value):
+        return True
+    d = _digits(value)
+    if len(d) < 8:
+        return False
+    if Counter(d).most_common(1)[0][1] / len(d) >= 0.85:
+        return True
+    return d in "01234567890123456789" or d in "98765432109876543210"
+
+
+def _values(fields: dict, names: list[str]) -> list[tuple[str, str]]:
+    """(field, value) pairs to test. "*" means every field that has a value."""
+    keys = RULE_FIELDS if names == ["*"] else names
+    out = []
+    for k in keys:
+        v = fields.get(k)
+        for item in (v if isinstance(v, list) else [v]):
+            s = str(item or "").strip()
+            if s:
+                out.append((k, s[:MAX_VALUE]))
+    return out
+
+
+def _fails(rule: Rule, field: str, value: str) -> bool:
+    op, arg = rule.op, rule.pattern or ""
+    if op == "no_digits":
+        return any(ch.isdigit() for ch in value)
+    if op == "no_placeholder":
+        return is_placeholder(value)
+    if op == "matches":
+        return re.search(arg, value) is None
+    if op == "not_matches":
+        return re.search(arg, value) is not None
+    if op == "min_length":
+        return len(value) < int(arg)
+    return False
+
+
+def check_fields(rules: list[Rule], fields: dict | None) -> list[dict]:
+    """Run the field rules on what DocShield read. Returns issues like app.rules.fields.check does."""
+    fields = fields or {}
+    issues: list[dict] = []
+    for rule in rules:
+        names = [f.strip() for f in (rule.field or "").split(",") if f.strip()]
+        if rule.op == "required":
+            empty = [n for n in names if n != "*" and not str(fields.get(n) or "").strip()]
+            # several fields = any one of them is enough ("full_name_en,full_name_np")
+            if names and len(empty) == len(names):
+                issues.append(_issue(rule, f"{rule.text} ({', '.join(empty)} empty)"))
+            continue
+        bad = [(f, v) for f, v in _values(fields, names) if _fails(rule, f, v)]
+        if bad:
+            shown = "; ".join(f"{f}: {v[:60]}" for f, v in bad[:3])
+            issues.append(_issue(rule, f"{rule.text} ({shown})"))
+    return issues
+
+
+def _issue(rule: Rule, detail: str) -> dict:
+    return {"code": rule.builtin_key or f"rule_{rule.id[:8]}", "severity": rule.severity, "detail": detail, "rule": rule.name}
+
+
+def serialize(rule: Rule) -> dict:
+    return {
+        "id": rule.id, "builtin": bool(rule.builtin_key), "key": rule.builtin_key, "name": rule.name, "kind": rule.kind,
+        "doc_type": rule.doc_type, "text": rule.text, "field": rule.field, "op": rule.op, "pattern": rule.pattern,
+        "severity": rule.severity, "enabled": rule.enabled, "created_by": rule.created_by,
+        "created_at": rule.created_at.isoformat() + "Z" if rule.created_at else None,
+    }

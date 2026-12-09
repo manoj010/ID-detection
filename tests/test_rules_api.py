@@ -1,0 +1,93 @@
+"""Admin-set rules: defaults, API, prompt injection and field tests."""
+
+from tests.conftest import CLIENT, upload_check
+
+
+def rules(client, **params):
+    return client.get("/v1/rules", headers=CLIENT, params=params).json()["items"]
+
+
+def test_defaults_are_seeded_and_cannot_be_deleted(client):
+    items = rules(client)
+    keys = {r["key"] for r in items}
+    assert {"names_are_names", "no_placeholder_values", "citizenship_layout"} <= keys
+    default = next(r for r in items if r["key"] == "names_are_names")
+    assert client.delete(f"/v1/rules/{default['id']}", headers=CLIENT).status_code == 409
+    off = client.patch(f"/v1/rules/{default['id']}", headers=CLIENT, json={"enabled": False})
+    assert off.status_code == 200 and off.json()["enabled"] is False
+
+
+def test_doc_type_filter(client):
+    keys = {r["key"] for r in rules(client, doc_type="citizenship_front")}
+    assert "citizenship_layout" in keys
+    assert "citizenship_layout" not in {r["key"] for r in rules(client, doc_type="passport")}
+
+
+def test_create_validates(client):
+    bad = [
+        {"name": "x", "kind": "prompt", "text": ""},
+        {"name": "x", "kind": "field", "field": "nope", "op": "required"},
+        {"name": "x", "kind": "field", "field": "full_name_en", "op": "matches"},
+        {"name": "x", "kind": "field", "field": "full_name_en", "op": "matches", "pattern": "(["},
+        {"name": "x", "kind": "field", "field": "full_name_en", "op": "min_length", "pattern": "abc"},
+    ]
+    for body in bad:
+        assert client.post("/v1/rules", headers=CLIENT, json=body).status_code == 422, body
+    ok = client.post("/v1/rules", headers=CLIENT, json={"name": "My rule", "kind": "prompt", "text": "Seal must be round."})
+    assert ok.status_code == 201
+    assert client.delete(f"/v1/rules/{ok.json()['id']}", headers=CLIENT).status_code == 204
+
+
+def test_prompt_rules_reach_docshield_and_preview(client, engines):
+    client.post("/v1/rules", headers=CLIENT, json={"name": "Seal", "kind": "prompt", "doc_type": "citizenship", "text": "The seal must be round."})
+    upload_check(client, doc_type="citizenship_front")
+    texts = [i["text"] for i in engines.docshield.instructions]
+    assert "The seal must be round." in texts
+    upload_check(client, color=(5, 5, 200), doc_type="passport")
+    assert "The seal must be round." not in [i["text"] for i in engines.docshield.instructions]
+    preview = client.get("/v1/rules/prompt-preview", headers=CLIENT, params={"doc_type": "citizenship_front"}).json()
+    assert "1. " in preview["prompt"] and "The seal must be round." in preview["prompt"]
+
+
+def test_disabled_prompt_rule_is_not_sent(client, engines):
+    for r in rules(client):
+        if r["kind"] == "prompt":
+            client.patch(f"/v1/rules/{r['id']}", headers=CLIENT, json={"enabled": False})
+    upload_check(client)
+    assert engines.docshield.instructions == []
+
+
+def test_placeholder_number_flags_a_card_docshield_called_real(client, engines):
+    engines.docshield.result["fields"] = {
+        "full_name_en": "Prabin Bhattarai", "other_numbers": ["01-000000000 (0000000000)"],
+    }
+    body = upload_check(client, doc_type="citizenship_front").json()
+    assert body["verdict"] == "suspected_fake"
+    assert "no_placeholder_values" in body["flag_reasons"]
+    assert "instructions" in body["rules"]
+
+
+def test_custom_field_rule(client, engines):
+    client.post("/v1/rules", headers=CLIENT, json={
+        "name": "Passport number shape", "kind": "field", "field": "foreign_passport_number",
+        "op": "matches", "pattern": r"^[A-Z]{0,2}\d{8,9}$", "severity": "warn", "text": "Passport number has the wrong shape.",
+    })
+    engines.docshield.result["fields"] = {"full_name_en": "A B", "foreign_passport_number": "12-AB"}
+    body = upload_check(client).json()
+    assert body["verdict"] == "inconclusive"
+    assert any("wrong shape" in i["detail"] for i in body["rules"]["fields"]["issues"])
+
+
+def test_names_with_digits_and_try_endpoint(client):
+    res = client.post("/v1/rules/try", headers=CLIENT, json={"fields": {"full_name_en": "John 4 Smith", "father_name": "Ram"}}).json()
+    assert [i["code"] for i in res["issues"]] == ["names_no_digits"]
+    clean = client.post("/v1/rules/try", headers=CLIENT, json={"fields": {"full_name_en": "John Smith", "document_number": "528491036"}}).json()
+    assert clean["issues"] == []
+
+
+def test_placeholder_detection():
+    from app.services.instructions import is_placeholder
+    for v in ("0000000000", "01-000000000 (0000000000)", "1111111111", "123456789", "SAMPLE", "XXXX-1", "०००००००००"):
+        assert is_placeholder(v), v
+    for v in ("528491036", "32-01-80-00543", "Prabin Bhattarai", "2043-04-12"):
+        assert not is_placeholder(v), v

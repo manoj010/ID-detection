@@ -133,3 +133,33 @@ class TrainedModel(Base):
     # Why it was or was not made active after training
     activation_note: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Rule(Base):
+    """An instruction for the checks, set by an admin (or shipped as a default).
+
+    prompt: plain-language text added to what DocShield is asked ("names must be names").
+    field:  a test on a field DocShield read from the document, run in code, so it is reliable
+            ("no_placeholder" on every field). A failed test flags the check.
+    """
+
+    __tablename__ = "rules"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # Set on the rules that ship with the app; those can be switched off or edited, not deleted
+    builtin_key: Mapped[str | None] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(191))
+    kind: Mapped[str] = mapped_column(String(8))
+    # Empty = every document. "citizenship" covers citizenship_front and citizenship_back.
+    doc_type: Mapped[str | None] = mapped_column(String(64), index=True)
+    # prompt: the instruction. field: the message shown when the test fails.
+    text: Mapped[str] = mapped_column(Text)
+    # field rules: which field(s) (comma-separated, or "*" for all), the test, its argument, the severity
+    field: Mapped[str | None] = mapped_column(String(191))
+    op: Mapped[str | None] = mapped_column(String(24))
+    pattern: Mapped[str | None] = mapped_column(String(255))
+    severity: Mapped[str] = mapped_column(String(8), default="fail")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[str | None] = mapped_column(String(191))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

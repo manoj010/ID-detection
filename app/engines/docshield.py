@@ -59,6 +59,7 @@ FIELD_KEYS = [
     "document_kind", "full_name_en", "full_name_np", "date_of_birth_ad", "date_of_birth_bs",
     "document_number", "issue_date_ad", "issue_date_bs", "expiry_date_ad", "issuing_authority",
     "gender", "nationality", "father_name", "mother_name", "citizenship_number",
+    "grandfather_name", "birth_place", "foreign_passport_number",
 ]
 
 
@@ -89,10 +90,23 @@ def _guidance(doc_type: str | None) -> str:
     return " ".join(x for x in (base + side, SIDE_GUIDANCE.get(doc_type, "")) if x).strip()
 
 
-def _user_prompt(w: int, h: int, doc_type: str | None = None) -> str:
+def _rules_block(instructions: list[dict] | None) -> str:
+    """The admin-set prompt rules (app.services.instructions), numbered."""
+    items = [str(i.get("text") if isinstance(i, dict) else i).strip() for i in instructions or []]
+    items = [t for t in items if t]
+    if not items:
+        return ""
+    lines = "\n".join(f"{n}. {t}" for n, t in enumerate(items, 1))
+    return (
+        "\n\nRules for this document. Check every one. If the document breaks a rule, the verdict is \"fake\" "
+        f"and fake_indicators must say which rule it broke:\n{lines}"
+    )
+
+
+def _user_prompt(w: int, h: int, doc_type: str | None = None, instructions: list[dict] | None = None) -> str:
     guidance = _guidance(doc_type)
     return (
-        f"{NEPAL_CONTEXT} {guidance}\n\n"
+        f"{NEPAL_CONTEXT} {guidance}{_rules_block(instructions)}\n\n"
         f"The image is {w}x{h} pixels. Analyze this image. Return JSON with: verdict (\"real\" or \"fake\"), "
         "confidence (a number from 0 to 100, e.g. 85, for how confident you are in the verdict), summary (2-3 sentences), "
         "real_indicators (list of reasons it looks real), fake_indicators (list of reasons it looks fake), "
@@ -104,7 +118,10 @@ def _user_prompt(w: int, h: int, doc_type: str | None = None) -> str:
         "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
         "as printed (in English if printed in both scripts). citizenship_number is the citizenship certificate "
         "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
-        "a National ID or licence may also print it. mrz_lines lists the machine-readable lines "
+        "a National ID or licence may also print it. grandfather_name, birth_place and foreign_passport_number are "
+        "copied as printed. other_numbers lists every other number or ID printed that is not in a field above "
+        "(for example the parents' or ancestors' citizenship numbers), exactly as printed, zeros included. "
+        "mrz_lines lists the machine-readable lines "
         "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
     )
 
@@ -137,8 +154,9 @@ SCHEMA = {
             "properties": {
                 **{k: {"type": "string"} for k in FIELD_KEYS},
                 "mrz_lines": {"type": "array", "items": {"type": "string"}},
+                "other_numbers": {"type": "array", "items": {"type": "string"}},
             },
-            "required": [*FIELD_KEYS, "mrz_lines"],
+            "required": [*FIELD_KEYS, "mrz_lines", "other_numbers"],
         },
     },
     "required": ["verdict", "confidence", "summary", "real_indicators", "fake_indicators", "suspicious_regions", "fields"],
@@ -148,8 +166,9 @@ SCHEMA = {
 def normalize_fields(obj) -> dict:
     obj = obj if isinstance(obj, dict) else {}
     out = {k: str(obj.get(k) or "").strip() for k in FIELD_KEYS}
-    lines = obj.get("mrz_lines")
-    out["mrz_lines"] = [str(x) for x in lines] if isinstance(lines, list) else []
+    for key in ("mrz_lines", "other_numbers"):
+        lines = obj.get(key)
+        out[key] = [str(x) for x in lines] if isinstance(lines, list) else []
     return out
 
 MAX_SIDE = 1280
@@ -310,16 +329,18 @@ class DocShieldClient:
         return {"configured": self.configured, "working": probe["ok"], "probe": probe,
                 "last_ok_at": self.last_ok_at, "last_error": self.last_error, "last_error_at": self.last_error_at}
 
-    def analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
+    def analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None,
+                instructions: list[dict] | None = None) -> dict:
         try:
-            result = self._analyze(content, mime, img, doc_type)
+            result = self._analyze(content, mime, img, doc_type, instructions)
         except Exception as exc:
             self.last_error, self.last_error_at = str(exc)[:300], _now()
             raise
         self.last_ok_at = _now()
         return result
 
-    def _analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
+    def _analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None,
+                 instructions: list[dict] | None = None) -> dict:
         if not self.configured:
             raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
         data_url, w, h = prepare_image(content, mime, img)
@@ -329,7 +350,7 @@ class DocShieldClient:
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": [
-                    {"type": "text", "text": _user_prompt(w, h, doc_type)},
+                    {"type": "text", "text": _user_prompt(w, h, doc_type, instructions)},
                     {"type": "image_url", "image_url": {"url": data_url}},
                 ]},
             ],

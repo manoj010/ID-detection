@@ -34,7 +34,7 @@ async function imgUrl(path) {
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-const loaders = { review: loadReview, customers: loadCustomers, training: loadTraining, models: loadModels }
+const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, training: loadTraining, models: loadModels }
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
@@ -135,6 +135,7 @@ const FIELD_LABELS = {
   issue_date_ad: 'Issued A.D.', issue_date_bs: 'Issued B.S.', expiry_date_ad: 'Expires A.D.',
   issuing_authority: 'Issued by', gender: 'Gender', nationality: 'Nationality',
   father_name: "Father's name", mother_name: "Mother's name", citizenship_number: 'Citizenship no.',
+  grandfather_name: "Grandfather's name", birth_place: 'Birth place', foreign_passport_number: 'Foreign passport no.',
 }
 const STATUS_BADGE = { match: 'real', variant: 'pending', weak: 'pending', differs: 'fake', different: 'fake' }
 const issueList = (issues) => (issues?.length
@@ -463,5 +464,115 @@ async function loadModels() {
     $$('#models [data-off]').forEach((b) => b.addEventListener('click', async () => { await api(`/v1/models/${b.dataset.off}/deactivate`, { method: 'POST' }); loadModels() }))
   } catch (err) { $('#models').innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
+
+// ── Rules tab ───────────────────────────────────────────────────────────
+let RULE_OPTS = null
+let EDITING = null
+const form = () => $('#rule-form')
+
+function syncRuleForm() {
+  const field = form().kind.value === 'field'
+  $$('.field-only').forEach((el) => { el.hidden = !field })
+  $('#rule-text-label').textContent = field ? 'Message shown when the test fails' : 'Instruction'
+  const op = RULE_OPTS?.ops[form().op.value]
+  $('#rule-op-help').textContent = field && op ? op.help : ''
+  form().pattern.disabled = !op?.needs_value
+}
+
+function resetRuleForm() {
+  EDITING = null
+  form().reset()
+  form().kind.disabled = false
+  $('#rule-form-title').textContent = 'Add a rule'
+  $('#rule-save').textContent = 'Add rule'
+  $('#rule-cancel').hidden = true
+  syncRuleForm()
+}
+
+function editRule(r) {
+  EDITING = r
+  const f = form()
+  f.kind.value = r.kind; f.kind.disabled = true
+  f.name.value = r.name; f.doc_type.value = r.doc_type || ''; f.text.value = r.text
+  f.field.value = r.field || ''; f.op.value = r.op || 'required'; f.pattern.value = r.pattern || ''; f.severity.value = r.severity
+  $('#rule-form-title').textContent = `Edit: ${r.name}`
+  $('#rule-save').textContent = 'Save changes'
+  $('#rule-cancel').hidden = false
+  syncRuleForm()
+  f.scrollIntoView({ behavior: 'smooth' })
+}
+
+async function loadRules() {
+  try {
+    const { items, options } = await api('/v1/rules')
+    RULE_OPTS = options
+    const known = ['citizenship', 'national_id', 'drivers_license']
+    $('#rule-doc-type').innerHTML = '<option value="">All documents</option>' +
+      [...known.map((d) => [d, `${d} (front and back)`]), ...options.doc_types.map((d) => [d, d])]
+        .map(([v, l]) => `<option value="${v}">${l}</option>`).join('')
+    $('#rule-op').innerHTML = Object.keys(options.ops).map((o) => `<option value="${o}">${o}</option>`).join('')
+    $('#rule-fields').innerHTML = ['*', ...options.fields].map((f) => `<option value="${f}">`).join('')
+    const sevBadge = (s) => `<span class="badge b-${SEV[s]}">${s}</span>`
+    const row = (r) => `<tr class="${r.enabled ? '' : 'muted'}">
+      <td><input type="checkbox" data-toggle="${r.id}" ${r.enabled ? 'checked' : ''} title="On / off" /></td>
+      <td><b>${esc(r.name)}</b>${r.builtin ? ' <span class="badge b-reviewed">default</span>' : ''}</td>
+      <td>${esc(r.doc_type || 'all')}</td>
+      <td>${r.kind === 'prompt' ? esc(r.text)
+        : `<code>${esc(r.field)}</code> · ${esc(r.op)}${r.pattern ? ` <code>${esc(r.pattern)}</code>` : ''}<br><span class="muted">${esc(r.text)}</span>`}</td>
+      <td>${r.kind === 'field' ? sevBadge(r.severity) : ''}</td>
+      <td><button class="secondary" data-edit="${r.id}">Edit</button>${r.builtin ? '' : ` <button class="danger" data-del="${r.id}">Delete</button>`}</td></tr>`
+    const table = (title, kind) => {
+      const rows = items.filter((r) => r.kind === kind)
+      return `<div class="card"><h2>${title}</h2>${rows.length
+        ? `<table><tr><th>On</th><th>Name</th><th>Applies to</th><th>${kind === 'prompt' ? 'Instruction' : 'Test'}</th><th>If it fails</th><th></th></tr>${rows.map(row).join('')}</table>`
+        : '<p class="muted">None yet.</p>'}</div>`
+    }
+    $('#rules-list').innerHTML = table('Instructions for DocShield', 'prompt') + table('Field tests', 'field')
+    $$('#rules-list [data-toggle]').forEach((c) => c.addEventListener('change', async () => {
+      try { await api(`/v1/rules/${c.dataset.toggle}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: c.checked }) }) } catch (err) { alert(err.message) }
+      loadRules()
+    }))
+    $$('#rules-list [data-edit]').forEach((b) => b.addEventListener('click', () => editRule(items.find((r) => r.id === b.dataset.edit))))
+    $$('#rules-list [data-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Delete this rule?')) return
+      try { await api(`/v1/rules/${b.dataset.del}`, { method: 'DELETE' }); loadRules() } catch (err) { alert(err.message) }
+    }))
+    syncRuleForm()
+  } catch (err) { $('#rules-list').innerHTML = `<p class="err">${esc(err.message)}</p>` }
+}
+
+form().kind.addEventListener('change', syncRuleForm)
+form().op.addEventListener('change', syncRuleForm)
+$('#rule-cancel').addEventListener('click', resetRuleForm)
+form().addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const f = form()
+  const body = { name: f.name.value, doc_type: f.doc_type.value || null, text: f.text.value }
+  if (f.kind.value === 'field') Object.assign(body, { field: f.field.value, op: f.op.value, pattern: f.pattern.value || null, severity: f.severity.value })
+  const msg = $('#rule-msg')
+  try {
+    if (EDITING) await api(`/v1/rules/${EDITING.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    else await postJson('/v1/rules', { ...body, kind: f.kind.value, created_by: $('#reviewer-name').value || null })
+    msg.textContent = 'Saved.'
+    resetRuleForm()
+    loadRules()
+  } catch (err) { msg.textContent = err.message }
+})
+
+$('#try-run').addEventListener('click', async () => {
+  const out = $('#try-out')
+  try {
+    const { issues } = await postJson('/v1/rules/try', { doc_type: $('#try-doc-type').value || null, fields: JSON.parse($('#try-fields').value) })
+    out.innerHTML = issues.length
+      ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>`
+      : '<p><span class="badge b-real">pass</span> No field test failed.</p>'
+  } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>` }
+})
+$('#preview-run').addEventListener('click', async () => {
+  try {
+    const q = $('#preview-doc-type').value
+    $('#preview-out').textContent = (await api(`/v1/rules/prompt-preview${q ? `?doc_type=${q}` : ''}`)).prompt
+  } catch (err) { $('#preview-out').textContent = err.message }
+})
 
 loadHealth()

@@ -69,3 +69,6 @@ pre { background: #f2f4f7; padding: 6px 8px; border-radius: 6px; font-size: 12px
 .cust-table .face-crop { width: 80px; display: block; margin-bottom: 4px; }
 .qr-text { max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 .b-processing { background: #e8eefc; color: #2b4fb3; }
+[hidden] { display: none !important; }
+textarea { width: 100%; box-sizing: border-box; }
+td code { word-break: break-all; }
