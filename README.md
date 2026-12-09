@@ -1,15 +1,40 @@
 # ID Verify
 
-An API that checks identity documents (citizenship, national ID, passport,
-driving licence…) with two engines in turn:
+A self-hosted service that checks identity documents (citizenship certificates,
+National ID cards, passports, driving licences, plus selfies) and tells your
+staff which ones look fake or need a person to look at them.
 
-1. **DocShield**: the `docshield-7b` vision LLM on an OpenAI-compatible server (LM Studio).
-2. **DocuGuard**: a ViT pipeline (document type → real/fake → fraud type), copied from DocuGuard.
+You send it a photo. It sends back a verdict, the reasons, the text it read off
+the card, and whether the face matches the other photos of the same customer.
+Nothing is ever blocked automatically: suspicious documents are **flagged for
+staff review**, and each staff decision becomes training data.
 
-Rule checks follow (duplicates, passport machine-readable lines, dates). A
-document that looks fake, or that could not be fully checked, is **flagged for
-staff review**. Nothing is blocked automatically. Staff decisions and admin
-uploads become training data, and an admin starts training from the UI.
+## What it checks
+
+| Check | How |
+|---|---|
+| Does the text on the card make sense? | **DocShield**, a vision LLM (`docshield-7b`) on an OpenAI-compatible server such as LM Studio, reads the fields and judges the layout |
+| Does the image look tampered or fake? | **DocuGuard**, three Vision Transformer models: document type, real/fake, fraud type |
+| Is a second reader consistent? | Optional **text reader**: another vision model reads the card and is compared with DocShield (dates, numbers, names) |
+| Are the fields valid? | **Rules**: age limits, date logic (B.S. and A.D.), expiry, ID-number patterns, passport MRZ lines, your own custom rules |
+| Is it a copy of something seen before? | **Duplicates**: perceptual hash across all earlier checks |
+| Is it the same person across documents? | **InsightFace** face matching, shown as a match percentage on the customer view |
+
+Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
+`likely_real` is flagged for staff.
+
+## Parts you work with
+
+- **API** (`/v1/...`, docs at `/docs`): send one image (`/v1/checks`) or a document plus a selfie (`/v1/checks/batch`), read results, list customers.
+- **Admin UI** (`/ui/`): run checks, review flagged ones, see customers, edit rules, change settings (DocShield address and so on) without touching files, manage profiles, start training. The header shows live online/offline lights for the database, DocShield and the models.
+- **Profiles**: one set of settings per use case. A KYC profile can need age 16 and 90% confidence while an insurance profile needs more or less, each with its own API key. See [docs/PROFILES.md](docs/PROFILES.md).
+- **Training**: staff decisions and admin uploads are kept as labelled images; an admin starts training from the UI, and a new model goes live only if it beats the active one.
+
+## Requirements
+
+- Docker (Desktop on Windows/macOS, Engine on Linux). This is all you need for the recommended setup.
+- The model files (about 900 MB, not in git): see [model-pack/README.md](model-pack/README.md).
+- A DocShield server (LM Studio running `docshield-7b`, local or through a tunnel). Without it the image and rule checks still run, but the text check is off and results are `inconclusive`.
 
 | Doc | What's in it |
 |---|---|

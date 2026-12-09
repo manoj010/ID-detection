@@ -3,7 +3,7 @@
 Everything ID Verify needs that is too big for git, in one folder. Pulling the repo gives you
 the code, this README and the install scripts; the model files come from the shared download.
 
-**Download:** `<<PASTE THE GOOGLE DRIVE LINK HERE>>`  (about 900 MB)
+**Download:** https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing  (about 900 MB)
 
 | In this folder | What it is | Size | Ends up in |
 |---|---|---|---|
