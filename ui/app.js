@@ -4,7 +4,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '')
-const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive' }
+const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
 let DOC_TYPES = []
 
 // ── API ─────────────────────────────────────────────────────────────────
@@ -48,7 +48,10 @@ async function loadHealth() {
   if (AUTH_REQUIRED && !localStorage.getItem(KEY)) askKey()
   DOC_TYPES = h.doc_types
   $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
-  const ds = !h.docshield.enabled ? 'off' : h.docshield.reachable ? 'online' : h.docshield.configured ? 'unreachable' : 'not set'
+  const d = h.docshield
+  const ds = !d.enabled ? 'off' : !d.configured ? 'not set' : d.working ? 'working'
+    : d.reachable ? 'reachable but not answering' : 'unreachable'
+  $('#health').title = d.enabled && !d.working ? `DocShield: ${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}` : ''
   $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · DocShield ${ds} · DocuGuard ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})` +
     ` · Faces ${!h.face?.enabled ? 'off' : h.face.error ? 'error' : h.face.loaded ? 'loaded' : 'load on first check'}`
 }
@@ -128,13 +131,23 @@ const STATUS_BADGE = { match: 'real', variant: 'pending', weak: 'pending', diffe
 const issueList = (issues) => (issues?.length
   ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : '')
 
+function renderCardPair(p) {
+  const badge = { linked: ['real', 'same card'], numbers_differ: ['fake', 'different cards?'], no_shared_number: ['reviewed', 'not comparable'] }[p.status]
+  const cn = p.citizenship_number
+  return `<div class="idn-doc"><strong>Other side of this card</strong> <span class="badge b-${badge[0]}">${badge[1]}</span>
+    <span class="muted">${esc(p.side)} · ${when(p.created_at)}</span>
+    ${cn ? `<p>Citizenship no. ${esc(cn.this)} here, ${esc(cn.other)} there</p>` : ''}
+    ${p.nin_in_qr != null ? `<p>Front's NIN ${p.nin_in_qr ? 'is' : 'is not'} in the back's QR code</p>` : ''}
+    ${p.status === 'no_shared_number' ? '<p class="muted">The two sides share no readable number (a National ID front has no citizenship number; its QR on the back was not read).</p>' : ''}</div>`
+}
+
 function renderIdentity(idn, ref) {
   if (!idn) return ''
   const others = idn.other_customers || {}
   const docs = idn.documents || []
   const docHtml = docs.map((d) => {
     const rows = Object.entries(d.fields || {}).map(([k, f]) =>
-      `<tr><td class="muted">${FIELD_LABELS[k] || k}</td><td>${esc(f.this)}</td><td>${esc(f.other)}</td><td><span class="badge b-${STATUS_BADGE[f.status]}">${f.status}</span></td></tr>`).join('')
+      `<tr><td class="muted">${FIELD_LABELS[k] || (k === 'full_name' ? 'Name' : k)}</td><td>${esc(f.this)}</td><td>${esc(f.other)}</td><td><span class="badge b-${STATUS_BADGE[f.status]}">${f.status}</span>${f.cross_script ? ' <span class="muted" title="Nepali compared with English after transliteration">(transliterated)</span>' : ''}</td></tr>`).join('')
     const face = d.face ? `<p>Face: <span class="badge b-${STATUS_BADGE[d.face.status]}">${d.face.status}</span> similarity ${d.face.similarity.toFixed(2)}
       · photos ${d.face.age_gap != null ? d.face.age_gap + ' years apart' : 'an unknown time apart'}</p>` : ''
     return `<div class="idn-doc"><strong>vs ${esc(d.doc_type || 'document')}</strong> <span class="muted">${when(d.created_at)}${d.review ? ' · reviewed ' + esc(d.review) : ''}</span>
@@ -146,6 +159,7 @@ function renderIdentity(idn, ref) {
       ${issueList(idn.issues)}
       <p class="muted">${ref ? `Compared with ${docs.length} earlier document${docs.length === 1 ? '' : 's'} of ${esc(ref)}` : 'No external ref, so no earlier documents to compare with'}
         ${idn.age_at_photo != null ? ` · holder about ${idn.age_at_photo} years old in this photo` : ''}${idn.citizenship_number ? ` · citizenship no. ${esc(idn.citizenship_number)}` : ''}</p>
+      ${idn.card_pair ? renderCardPair(idn.card_pair) : ''}
       ${docHtml}
       ${others.citizenship_number ? `<p class="err">Citizenship number also sent for: ${others.citizenship_number.map((h) => esc(h.external_ref || 'no ref')).join(', ')}</p>` : ''}
       ${others.face ? `<p class="err">Same face on: ${others.face.map((h) => `${esc(h.external_ref || 'no ref')} (${h.similarity.toFixed(2)})`).join(', ')}</p>` : ''}
@@ -174,6 +188,11 @@ function renderRules(rules, fields) {
       ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : ''}
       <strong>Duplicates</strong>${dupHtml}
       <strong>Machine-readable zone</strong>${mrzHtml}
+      ${rules.qr ? `<strong>QR code</strong>${rules.qr.status === 'decoded'
+        ? `<p><span class="badge b-real">read</span> ${esc(rules.qr.format)} · ${rules.qr.length} bytes
+           ${Object.entries(rules.qr.numbers_in_qr || {}).map(([k, ok]) => `· ${ok ? '✓' : '✗'} ${k.replace('_', ' ')} in QR`).join(' ')}</p>
+           <pre class="qr-text">${esc(rules.qr.text)}</pre>`
+        : `<p class="muted">${rules.qr.status === 'unavailable' ? 'QR reader not installed.' : 'Could not be read from this photo; a closer, sharper photo of the back is needed.'}</p>`}` : ''}
       ${shown.length ? `<strong>Read from the document</strong><table>${shown.map(([k, l]) => `<tr><td class="muted">${l}</td><td>${esc(fields[k])}</td></tr>`).join('')}</table>` : ''}
     </div>`
 }

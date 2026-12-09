@@ -34,6 +34,10 @@ class FakeDocShield:
     def ping(self):
         return True
 
+    def health(self):
+        return {"configured": True, "working": True, "probe": {"ok": True, "error": None, "at": None, "latency_ms": 1},
+                "last_ok_at": None, "last_error": None, "last_error_at": None}
+
     def analyze(self, content, mime, img, doc_type=None):
         self.doc_type = doc_type
         if self.error:

@@ -32,12 +32,16 @@ def distance(a: str, b: str) -> int:
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
-def find(db: Session, *, phash: str, sha256: str, external_ref: str | None, max_distance: int) -> dict:
+def find(db: Session, *, phash: str, sha256: str, external_ref: str | None, max_distance: int,
+         exclude_id: str | None = None) -> dict:
     """Earlier checks with the same or a near-identical image.
 
     A match is 'another customer' when its external_ref differs, or either side has none.
     The same customer re-sending a document is listed but not counted."""
-    rows = db.execute(select(Check.id, Check.external_ref, Check.phash, Check.image_sha256, Check.created_at)).all()
+    q = select(Check.id, Check.external_ref, Check.phash, Check.image_sha256, Check.created_at)
+    if exclude_id:
+        q = q.where(Check.id != exclude_id)
+    rows = db.execute(q).all()
     matches = []
     for cid, ref, ph, sha, created in rows:
         exact = sha == sha256

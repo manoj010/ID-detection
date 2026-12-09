@@ -90,3 +90,31 @@ def test_docshield_401_explains_the_key():
     with pytest.raises(DocShieldError, match="DOCSHIELD_API_KEY"):
         make_client(lambda r: httpx.Response(401, json={"error": "token required"})).analyze(
             b"x", "image/png", Image.new("RGB", (5, 5)))
+
+
+def test_health_probe_catches_a_model_that_lists_but_does_not_answer():
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "docshield-7b"}]})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    c = make_client(handler)
+    assert c.ping() is True                       # the old check said "online"
+    h = c.health()
+    assert h["working"] is False and "404" in h["probe"]["error"]
+    c.health()                                    # cached: no second request
+    assert calls.count("/v1/chat/completions") == 1
+
+    try:
+        c.analyze(b"x", "image/png", Image.new("RGB", (8, 8)))
+    except Exception:
+        pass
+    assert "404" in c.health()["last_error"] and c.health()["last_error_at"]
+
+
+def test_health_probe_ok():
+    c = make_client(lambda req: httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]}))
+    assert c.health()["working"] is True

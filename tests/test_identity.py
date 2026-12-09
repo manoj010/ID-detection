@@ -25,10 +25,35 @@ def test_citizenship_number_from_either_document():
     assert r.citizenship_number({"document_number": "969-338-7776"}, "national_id_front") == ""
 
 
-def test_names_tolerate_order_and_spelling_but_not_script():
+def test_names_tolerate_order_and_spelling():
     assert r.name_similarity("Bhagawati Kumari Koirala Pokhrel", "Koirala Pokharel Bhagwati Kumari") >= 0.85
     assert r.name_similarity("Manoj Ale", "Ramesh Thapa") < 0.6
-    assert r.name_similarity("Manoj Ale", "मनोज आले") is None
+    assert r.name_similarity("Bishnu Prasad", "Vishnu Prasad") == 1.0
+
+
+def test_transliteration():
+    from app.rules.translit import to_latin
+    assert to_latin("मनोज आँले") == "manoj aale"
+    assert to_latin("श्याम कृष्ण श्रेष्ठ") == "shyaam krishna shreshtha"
+    assert to_latin("सन्तोष") == "santosh"
+    assert to_latin("२०५८") == "2058"
+
+
+def test_names_across_scripts():
+    for latin, nepali in [("Manoj Ale", "मनोज आँले"), ("Bhagawati Kumari", "भगवती कुमारी"),
+                          ("Bishnu Prasad Pokhrel", "विष्णु प्रसाद पोखरेल"), ("Krishna Shrestha", "कृष्ण श्रेष्ठ")]:
+        score, cross = r.name_compare(latin, nepali)
+        assert cross and score >= 0.8, (latin, nepali, score)
+    assert r.name_compare("Manoj Ale", "राम बहादुर थापा")[0] < 0.4
+
+
+def test_english_name_against_nepali_only_document():
+    out, issues = r.compare_fields({"full_name_np": "मनोज आले"}, "citizenship_front",
+                                   {"full_name_en": "Manoj Ale"}, "national_id_front")
+    assert out["full_name"]["status"] == "match" and out["full_name"]["cross_script"] is True
+    assert issues == []
+    _, issues = r.compare_fields({"full_name_np": "राम बहादुर थापा"}, None, {"full_name_en": "Manoj Ale"}, None)
+    assert [i["code"] for i in issues] == ["name_mismatch"]
 
 
 def test_age_at_photo_uses_bs_when_ad_missing():

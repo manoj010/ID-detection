@@ -10,6 +10,9 @@ import base64
 import io
 import json
 import re
+import threading
+import time
+from datetime import datetime, timezone
 
 import httpx
 from PIL import Image
@@ -237,10 +240,21 @@ def parse_loose(text: str) -> dict:
     }
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 class DocShieldClient:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
         self.s = settings
         self.transport = transport
+        # What happened on real checks, and the cached result of the last test request
+        self.last_ok_at: str | None = None
+        self.last_error: str | None = None
+        self.last_error_at: str | None = None
+        self._probe: dict | None = None
+        self._probe_time = 0.0
+        self._probe_lock = threading.Lock()
 
     @property
     def configured(self) -> bool:
@@ -268,7 +282,44 @@ class DocShieldClient:
         except httpx.HTTPError:
             return False
 
+    def probe(self, force: bool = False) -> dict:
+        """Send a tiny real chat request (cached for DOCSHIELD_PROBE_SECONDS). Listing models is not
+        enough: the server can list a model that is not loaded and still fail every check."""
+        if not self.configured:
+            return {"ok": False, "error": "not configured", "at": None, "latency_ms": None}
+        with self._probe_lock:
+            if not force and self._probe and time.monotonic() - self._probe_time < self.s.docshield_probe_seconds:
+                return self._probe
+            started = time.monotonic()
+            body = {"model": self.s.docshield_model, "max_tokens": 2, "temperature": 0,
+                    "messages": [{"role": "user", "content": "Reply with OK."}]}
+            try:
+                with self._client(30) as c:
+                    res = c.post("/v1/chat/completions", json=body)
+                ok = res.status_code == 200 and bool(res.json().get("choices"))
+                error = None if ok else f"HTTP {res.status_code}: {res.text[:200]}"
+            except (httpx.HTTPError, ValueError) as exc:
+                ok, error = False, str(exc)[:200]
+            self._probe = {"ok": ok, "error": error, "at": _now(),
+                           "latency_ms": int((time.monotonic() - started) * 1000)}
+            self._probe_time = time.monotonic()
+            return self._probe
+
+    def health(self) -> dict:
+        probe = self.probe()
+        return {"configured": self.configured, "working": probe["ok"], "probe": probe,
+                "last_ok_at": self.last_ok_at, "last_error": self.last_error, "last_error_at": self.last_error_at}
+
     def analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
+        try:
+            result = self._analyze(content, mime, img, doc_type)
+        except Exception as exc:
+            self.last_error, self.last_error_at = str(exc)[:300], _now()
+            raise
+        self.last_ok_at = _now()
+        return result
+
+    def _analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
         if not self.configured:
             raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
         data_url, w, h = prepare_image(content, mime, img)

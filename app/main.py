@@ -12,6 +12,7 @@ from app.db import init_engine, session_factory
 from app.engines import get_engines
 from app.routes import checks, customers, models, training
 from app.services.checks import DOC_TYPES
+from app.services import worker
 from app.services.training import fail_interrupted_runs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -32,7 +33,9 @@ async def lifespan(app: FastAPI):
         found = get_engines().docuguard.status()["builtin_found"]
         if not found:
             log.warning(get_engines().docuguard.missing_models_message())
+    worker.resume_unfinished()
     yield
+    worker.shutdown()
 
 
 app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
@@ -61,8 +64,8 @@ def health():
     return {
         "status": "ok" if db_ok else "degraded",
         "database": db_ok,
-        "docshield": {"enabled": s.docshield_enabled, "configured": engines.docshield.configured,
-                      "reachable": engines.docshield.ping(), "model": s.docshield_model},
+        "docshield": {"enabled": s.docshield_enabled, "model": s.docshield_model,
+                      "reachable": engines.docshield.ping(), **engines.docshield.health()},
         "docuguard": {"enabled": s.docuguard_enabled, "builtin_models": len(builtin["builtin_found"]),
                       "device": builtin["device"]},
         "face": {"enabled": s.face_enabled, **(engines.face.status() if engines.face else {"loaded": False})},

@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Check, TrainingSample
 from app.services import checks as svc
+from app.services import worker
 
 router = APIRouter(prefix="/v1/checks", tags=["checks"])
 
@@ -40,13 +41,25 @@ def create_check(
     doc_type: Optional[str] = Form(None, description="citizenship, national_id, passport, drivers_license, id_card, other"),
     external_ref: Optional[str] = Form(None, description="Your own reference, e.g. a KYC submission id"),
     source: Literal["api", "ui"] = Form("api"),
+    mode: Literal["sync", "async"] = Form("sync", description="async: answer 202 at once and check in the background"),
+    callback_url: Optional[str] = Form(None, description="POST the finished result here (https recommended)"),
     db: Session = Depends(get_db),
 ):
     content = read_upload(image)
+    callback_url = (callback_url or "").strip() or None
+    if callback_url and not callback_url.lower().startswith(("http://", "https://")):
+        raise HTTPException(422, "callback_url must be an http(s) URL")
     try:
-        check = svc.run_check(db, content=content, doc_type=doc_type, external_ref=external_ref, source=source)
+        check = svc.create_check(db, content=content, doc_type=doc_type, external_ref=external_ref,
+                                 source=source, callback_url=callback_url)
     except storage.InvalidImage as exc:
         raise HTTPException(422, str(exc))
+    if mode == "async":
+        worker.submit(check.id)
+        return JSONResponse(svc.serialize(check), status_code=202)
+    worker.process_now(db, check)
+    if check.callback_url:
+        worker.submit_callback(check.id)
     return svc.serialize(check)
 
 
@@ -54,6 +67,7 @@ def create_check(
 def list_checks(
     flagged: Optional[bool] = None,
     review_status: Optional[Literal["pending", "reviewed"]] = None,
+    status: Optional[Literal["processing", "done", "error"]] = None,
     doc_type: Optional[str] = None,
     external_ref: Optional[str] = None,
     limit: int = Query(50, ge=1, le=200),
@@ -65,6 +79,8 @@ def list_checks(
         q = q.where(Check.flagged.is_(flagged))
     if review_status:
         q = q.where(Check.review_status == review_status)
+    if status:
+        q = q.where(Check.status == status)
     if doc_type:
         q = q.where(Check.doc_type_hint == svc.normalize_doc_type(doc_type))
     if external_ref:

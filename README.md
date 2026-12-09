@@ -16,6 +16,7 @@ uploads become training data, and an admin starts training from the UI.
 | [docs/OVERVIEW.md](docs/OVERVIEW.md) | How it works: technology, engines, flow, training |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Moving to another computer and opening a port |
 | [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Design decisions and the full API |
+| [docs/CUSTOMERS.md](docs/CUSTOMERS.md) | How staff use the Customers view |
 | [models/README.md](models/README.md) | The model files to copy in, with checksums |
 
 ## Folder layout

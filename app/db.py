@@ -30,7 +30,8 @@ def _ensure_mysql_database(url: str) -> None:
     server.dispose()
 
 
-def init_engine(url: str | None = None) -> Engine:
+def init_engine(url: str | None = None, migrate: bool = True) -> Engine:
+    """Connect, and bring the schema to the latest migration (app/migrations)."""
     global _engine, _SessionLocal
     url = url or get_settings().database_url
     if url.startswith("sqlite"):
@@ -42,25 +43,35 @@ def init_engine(url: str | None = None) -> Engine:
 
     from app import models  # noqa: F401  register tables
 
-    Base.metadata.create_all(_engine)
-    _add_missing_columns(_engine)
+    if migrate:
+        from app.migrate import upgrade
+
+        upgrade(_engine)
     return _engine
 
 
 def _add_missing_columns(engine: Engine) -> None:
-    """create_all() never alters existing tables. Add new nullable columns so an existing
-    database keeps working after an upgrade. Real migrations (Alembic) come later."""
+    """Only for databases created before migrations existed: add the columns and indexes the
+    models have and the tables lack, so the database can be marked as the latest version."""
     from sqlalchemy import inspect
     from sqlalchemy.schema import CreateColumn
 
     insp = inspect(engine)
+    tables = set(insp.get_table_names())
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:
+            if table.name not in tables:
+                table.create(conn)
+                continue
             have = {c["name"] for c in insp.get_columns(table.name)}
             for col in table.columns:
                 if col.name not in have:
                     ddl = CreateColumn(col).compile(dialect=engine.dialect)
                     conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {ddl}"))
+            indexes = {i["name"] for i in insp.get_indexes(table.name)}
+            for index in table.indexes:
+                if index.name not in indexes:
+                    index.create(conn)
 
 
 def session_factory() -> sessionmaker:

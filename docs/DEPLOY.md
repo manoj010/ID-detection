@@ -41,6 +41,11 @@ docker compose up -d --build      # update after git pull
 docker compose down -v            # stop AND delete all data (database, uploads, trained models)
 ```
 
+Updating keeps your data. On start-up the API upgrades the database schema by
+itself (Alembic migrations). A database from before migrations existed gets
+the new columns and is marked current. `docker compose logs api | grep -i alembic`
+shows what ran.
+
 **NVIDIA GPU.** Put `TORCH_INDEX=https://download.pytorch.org/whl/cu128` in
 `.env` (match your driver, see pytorch.org), install the NVIDIA Container
 Toolkit, and add under the `api` service in `docker-compose.yml`:

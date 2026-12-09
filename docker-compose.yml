@@ -47,6 +47,10 @@ services:
       MIN_ACTIVATE_VAL_ACC: ${MIN_ACTIVATE_VAL_ACC:-0.8}
       MIN_ACTIVATE_SAMPLES: ${MIN_ACTIVATE_SAMPLES:-20}
       DUPLICATE_MAX_DISTANCE: ${DUPLICATE_MAX_DISTANCE:-6}
+      FACE_ENABLED: ${FACE_ENABLED:-true}
+      # Background checks (mode=async) and signed result callbacks
+      CHECK_WORKERS: ${CHECK_WORKERS:-2}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # reach LM Studio on the host (Linux too)
     ports:

@@ -15,7 +15,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import duplicates, faces, identity
+from app.services import duplicates, faces, identity, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake":
         reasons.append("docuguard_fake")
-    issues = [i for key in ("fields", "face", "identity") for i in (rules.get(key) or {}).get("issues", [])]
+    issues = [i for key in ("fields", "face", "qr", "identity") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -86,20 +86,46 @@ def combine(docshield: dict | None, docshield_error: str | None,
     return verdict, verdict != "likely_real", reasons, notes
 
 
-def run_check(db: Session, *, content: bytes, doc_type: str | None,
-              external_ref: str | None, source: str) -> Check:
-    started = time.monotonic()
+def create_check(db: Session, *, content: bytes, doc_type: str | None, external_ref: str | None,
+                 source: str, callback_url: str | None = None) -> Check:
+    """Save the image and a 'processing' row; the engines run in process_check."""
     stored, image = storage.save(content, "uploads")
+    check = Check(
+        external_ref=(external_ref or "").strip()[:191] or None,
+        source=source,
+        doc_type_hint=normalize_doc_type(doc_type),
+        image_path=stored.rel_path,
+        image_sha256=stored.sha256,
+        image_mime=stored.mime,
+        width=stored.width,
+        height=stored.height,
+        status="processing",
+        verdict="processing",
+        flagged=False,
+        flag_reasons=[],
+        notes=[],
+        phash=duplicates.dhash(image),
+        callback_url=callback_url,
+    )
+    db.add(check)
+    db.commit()
+    return check
+
+
+def process_check(db: Session, check: Check) -> Check:
+    """Run every engine and rule on a stored check and record the verdict."""
+    started = time.monotonic()
     settings = get_settings()
     engines = get_engines()
-    hint = normalize_doc_type(doc_type)
-    ref = (external_ref or "").strip()[:191] or None
+    content = storage.absolute(check.image_path).read_bytes()
+    image = storage.open_image(check.image_path)
+    hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
 
     docshield = docshield_error = None
     if settings.docshield_enabled:
         try:
-            docshield = engines.docshield.analyze(content, stored.mime, image, hint)
+            docshield = engines.docshield.analyze(content, check.image_mime, image, hint)
         except Exception as exc:  # an engine failure must not fail the check
             log.warning("DocShield failed: %s", exc)
             docshield_error = str(exc)
@@ -122,45 +148,43 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
     else:
         notes.append("face_disabled")
 
-    phash = duplicates.dhash(image)
-    rules = {
-        "duplicates": duplicates.find(db, phash=phash, sha256=stored.sha256, external_ref=ref,
-                                      max_distance=settings.duplicate_max_distance),
-        "fields": field_rules.check((docshield or {}).get("fields"), hint) if docshield else None,
-        "face": face,
-    }
     ds_fields = (docshield or {}).get("fields")
+    rules = {
+        "duplicates": duplicates.find(db, phash=check.phash, sha256=check.image_sha256, external_ref=ref,
+                                      max_distance=settings.duplicate_max_distance, exclude_id=check.id),
+        "fields": field_rules.check(ds_fields, hint) if docshield else None,
+        "face": face,
+        "qr": qr.read(image, hint, ds_fields),
+    }
     rules["identity"] = identity.check(db, ref=ref, fields=ds_fields, doc_type=hint,
-                                       embedding=faces.from_blob(face_embedding), image_sha256=stored.sha256)
+                                       embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
+                                       qr=rules["qr"], exclude_id=check.id)
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
-    check = Check(
-        external_ref=ref,
-        source=source,
-        doc_type_hint=hint,
-        image_path=stored.rel_path,
-        image_sha256=stored.sha256,
-        image_mime=stored.mime,
-        width=stored.width,
-        height=stored.height,
-        verdict=verdict,
-        flagged=flagged,
-        flag_reasons=reasons,
-        notes=notes + more_notes,
-        docshield=docshield,
-        docshield_error=docshield_error,
-        docuguard=docuguard,
-        docuguard_error=docuguard_error,
-        rules=rules,
-        phash=phash,
-        face_embedding=face_embedding,
-        face_crop_path=face_crop,
-        citizenship_no=rules["identity"]["citizenship_number"],
-        duration_ms=int((time.monotonic() - started) * 1000),
-    )
-    db.add(check)
+    check.status = "done"
+    check.verdict = verdict
+    check.flagged = flagged
+    check.flag_reasons = reasons
+    check.notes = notes + more_notes
+    check.docshield = docshield
+    check.docshield_error = docshield_error
+    check.docuguard = docuguard
+    check.docuguard_error = docuguard_error
+    check.rules = rules
+    check.face_embedding = face_embedding
+    check.face_crop_path = face_crop
+    check.citizenship_no = rules["identity"]["citizenship_number"]
+    check.duration_ms = int((time.monotonic() - started) * 1000)
     db.commit()
     return check
+
+
+def run_check(db: Session, *, content: bytes, doc_type: str | None,
+              external_ref: str | None, source: str, callback_url: str | None = None) -> Check:
+    """Create and process in one go (the synchronous API)."""
+    check = create_check(db, content=content, doc_type=doc_type, external_ref=external_ref,
+                         source=source, callback_url=callback_url)
+    return process_check(db, check)
 
 
 def review(db: Session, check: Check, *, label: str, doc_type: str, fraud_type: str | None,
@@ -219,6 +243,8 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
         "image": {"width": check.width, "height": check.height, "mime": check.image_mime,
                   "sha256": check.image_sha256, "url": f"/v1/checks/{check.id}/image"},
         "face_url": f"/v1/checks/{check.id}/face" if check.face_crop_path else None,
+        "status": check.status or "done",
+        "callback": {"url": check.callback_url, "status": check.callback_status} if check.callback_url else None,
         "duration_ms": check.duration_ms,
         "review": {
             "status": check.review_status,

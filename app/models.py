@@ -49,6 +49,11 @@ class Check(Base):
     face_crop_path: Mapped[str | None] = mapped_column(String(512))
     # Normalised citizenship number read from the document, to find it on other customers' documents
     citizenship_no: Mapped[str | None] = mapped_column(String(32), index=True)
+    # processing -> done (background checks); error if processing itself crashed
+    status: Mapped[str] = mapped_column(String(16), default="done", server_default="done", index=True)
+    # Where to POST the result when a background check finishes
+    callback_url: Mapped[str | None] = mapped_column(String(1024))
+    callback_status: Mapped[str | None] = mapped_column(String(255))
 
     review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     review_label: Mapped[str | None] = mapped_column(String(8))

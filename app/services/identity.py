@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import Check
 from app.rules import identity as rules
+from app.services import qr as qr_service
 from app.services.faces import from_blob
 
 MAX_EARLIER = 20
@@ -41,10 +42,46 @@ def _dedupe(issues: list[dict]) -> list[dict]:
     return out
 
 
+def other_side(doc_type: str | None) -> str | None:
+    """national_id_front -> national_id_back and back again; None for one-sided documents."""
+    for a, b in (("_front", "_back"), ("_back", "_front")):
+        if doc_type and doc_type.endswith(a):
+            return doc_type[: -len(a)] + b
+    return None
+
+
+def card_pair(fields: dict, doc_type: str | None, qr: dict | None, earlier: list[Check]) -> dict | None:
+    """Link this side with the most recent other side of the same card type sent by the customer.
+
+    Citizenship certificates print the citizenship number on both sides. A National ID prints it
+    (CC NUMBER) only on the back; the front's NIN can be looked for in the back's QR code."""
+    side = other_side(doc_type)
+    pair = next((e for e in earlier if (e.review_doc_type or e.doc_type_hint) == side), None) if side else None
+    if pair is None:
+        return None
+    p_fields = rules.usable(_fields(pair), side)
+    this_cn, other_cn = rules.citizenship_number(fields, doc_type), rules.citizenship_number(p_fields, side)
+    result = {"check_id": pair.id, "side": side, "created_at": _iso(pair.created_at),
+              "citizenship_number": None, "nin_in_qr": None, "status": "no_shared_number"}
+    if this_cn and other_cn:
+        same = this_cn == other_cn
+        result["citizenship_number"] = {"this": this_cn, "other": other_cn, "status": "match" if same else "differs"}
+        result["status"] = "linked" if same else "numbers_differ"
+    # National ID: the front's NIN in the back's QR code, whichever side arrived second
+    front_fields, back_qr = (fields, (pair.rules or {}).get("qr")) if doc_type.endswith("_front") else (p_fields, qr)
+    in_qr = qr_service.contains_number(back_qr, front_fields.get("document_number"))
+    if in_qr is not None:
+        result["nin_in_qr"] = in_qr
+        if result["status"] == "no_shared_number":
+            result["status"] = "linked" if in_qr else "numbers_differ"
+    return result
+
+
 def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | None,
-          embedding: np.ndarray | None, image_sha256: str) -> dict:
+          embedding: np.ndarray | None, image_sha256: str, qr: dict | None = None,
+          exclude_id: str | None = None) -> dict:
     s = get_settings()
-    fields = fields or {}
+    fields = rules.usable(fields or {}, doc_type)
     cn = rules.citizenship_number(fields, doc_type)
     age = rules.age_at_photo(fields, doc_type)
     result: dict = {"customer": ref, "citizenship_number": cn or None, "age_at_photo": age,
@@ -54,7 +91,8 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
     face_results: list[tuple[float, dict | None, str]] = []  # (similarity, issue, check_id)
 
     earlier = db.scalars(
-        select(Check).where(Check.external_ref == ref, or_(Check.review_label.is_(None), Check.review_label != "fake"))
+        select(Check).where(Check.external_ref == ref, Check.id != (exclude_id or ""), Check.status == "done",
+                            or_(Check.review_label.is_(None), Check.review_label != "fake"))
         .order_by(Check.created_at.desc()).limit(MAX_EARLIER)
     ).all() if ref else []
 
@@ -85,6 +123,14 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
             "review": e.review_label, "fields": per_field, "face": face,
         })
 
+    pair = card_pair(fields, doc_type, qr, earlier)
+    result["card_pair"] = pair
+    if pair and pair["status"] == "numbers_differ" and not (pair["citizenship_number"] or {}).get("status") == "differs":
+        # a citizenship-number clash is already a fail above; this covers the NIN-in-QR case
+        data_issues.append({"code": "card_sides_mismatch", "severity": "warn", "field": "card_pair",
+                            "detail": "The front's number does not appear in the back's QR code: "
+                                      "they may be two different cards."})
+
     face_issues: list[dict] = []
     if face_results:
         best_sim, best_issue, best_id = max(face_results, key=lambda r: r[0])
@@ -99,7 +145,8 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
         return not (ref and row_ref and row_ref == ref)
 
     if cn:
-        rows = db.execute(select(Check.id, Check.external_ref).where(Check.citizenship_no == cn)).all()
+        rows = db.execute(select(Check.id, Check.external_ref)
+                          .where(Check.citizenship_no == cn, Check.id != (exclude_id or ""))).all()
         hits = [{"check_id": cid, "external_ref": r} for cid, r in rows if other(r)]
         if hits:
             result["other_customers"]["citizenship_number"] = hits[:10]
@@ -108,7 +155,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
 
     if embedding is not None:
         rows = db.execute(select(Check.id, Check.external_ref, Check.face_embedding, Check.image_sha256)
-                          .where(Check.face_embedding.is_not(None))).all()
+                          .where(Check.face_embedding.is_not(None), Check.id != (exclude_id or ""))).all()
         hits = []
         for cid, r, blob, sha in rows:
             if not other(r) or sha == image_sha256:  # the same file is reported by the duplicate check

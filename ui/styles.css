@@ -67,3 +67,5 @@ pre { background: #f2f4f7; padding: 6px 8px; border-radius: 6px; font-size: 12px
 .idn-doc { border-top: 1px solid #eee; padding-top: 8px; margin-top: 8px; }
 .cust-table th { vertical-align: top; text-align: left; font-weight: normal; }
 .cust-table .face-crop { width: 80px; display: block; margin-bottom: 4px; }
+.qr-text { max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.b-processing { background: #e8eefc; color: #2b4fb3; }

@@ -146,9 +146,8 @@ treat DocuGuard results on Nepali documents as weak.
 | `training_runs` | `id`, `status` (running/completed/failed), `stage`, `doc_type`, `arch`, `epochs`, `batch_size`, `learning_rate`, `device`, `progress`, `current_task`, `history` (json), `error`, `started_at`, `finished_at` |
 | `trained_models` | `id`, `stage` (doc_type/binary/fraud_type), `doc_slug` (null for doc_type), `arch`, `path`, `label_map` (json), `val_acc`, `num_samples`, `run_id`, `active`, `activation_note`, `created_at`. At most one active row per (stage, doc_slug). |
 
-Tables are created on start-up (`create_all`), and new nullable columns are
-added to existing tables automatically. Alembic migrations come in when the
-schema needs more than added columns.
+The schema is managed by Alembic migrations in `app/migrations/`, and the
+server upgrades the database on start-up (section 12).
 
 ## 5. API
 
@@ -156,14 +155,14 @@ All routes under `/v1`, JSON responses, `X-API-Key` header when `API_KEY` is set
 
 | Method & path | Purpose |
 |---|---|
-| `GET /health` | liveness, plus whether DocShield and the models are reachable |
-| `POST /v1/checks` | multipart: `image`, `doc_type?`, `external_ref?` → full check result |
+| `GET /health` | database, engines, and whether DocShield actually answers (section 12) |
+| `POST /v1/checks` | multipart: `image`, `doc_type?`, `external_ref?`, `mode?` (`sync` default / `async`), `callback_url?` → full result (sync) or `202` with `status: processing` (async) |
 | `GET /v1/checks/{id}` | one check |
 | `GET /v1/checks/{id}/image` | the stored image |
 | `GET /v1/checks/{id}/face` | the photo cropped from the document (section 11) |
 | `GET /v1/customers?q=` | customers (`external_ref`) with document and flag counts |
 | `GET /v1/customers/{ref}` | one customer's documents side by side, with a face-similarity matrix |
-| `GET /v1/checks` | list; filters `flagged`, `review_status`, `doc_type`, `external_ref`; paged |
+| `GET /v1/checks` | list; filters `flagged`, `review_status`, `status`, `doc_type`, `external_ref`; paged |
 | `POST /v1/checks/{id}/review` | staff decision → training sample |
 | `GET /v1/training/samples` | list samples + per-doc-type summary and readiness |
 | `POST /v1/training/samples` | upload labelled images |
@@ -375,8 +374,41 @@ its `document_number`.
 | Gender | M / F | `gender_mismatch` warn |
 | Name, Nepali name, father's, mother's name | same script only; lower-case, word order ignored, common romanisation variants folded (aa→a, ee→i, sh→s …); similarity ≥ 0.85 match, ≥ 0.6 variant | `name_mismatch` warn, `name_variant` note |
 
-Names in different scripts (English on one document, Devanagari on the
-other) are not compared yet; transliteration comes later.
+**Names across scripts.** A Nepali name compared with an English one is first
+transliterated (`app/rules/translit.py`: मनोज आँले → manoj aale → manoj ale).
+This applies to the holder's name when one document has it only in Nepali
+and the other only in English, and to parents' names. Transliteration is
+less certain, so the bars are lower:
+
+- match from 0.8;
+- `name_mismatch` (warn) only below 0.4;
+- `name_variant` (note) in between.
+
+Such rows are marked `cross_script` and shown as *(transliterated)*.
+
+**Front and back of one card** (`rules.identity.card_pair`). A `_back` is
+paired with the customer's most recent `_front` of the same type, and the
+other way round. How they are linked depends on the card:
+
+- **Citizenship certificate.** Both sides print the citizenship number. A
+  difference raises `citizenship_number_mismatch` (fail).
+- **National ID.** The front has no citizenship number. The link is the
+  front's NIN appearing in the back's QR code. If the QR was read and the
+  NIN is not in it, that raises `card_sides_mismatch` (warn).
+- **Status:** `linked`, `numbers_differ`, or `no_shared_number` (nothing
+  readable to compare).
+
+**QR code on the National ID back** (`rules.qr`, zxing-cpp).
+- Read on every `national_id_back`, and on any other document where a QR
+  is found.
+- The contents are stored as read (`text`, max 4,000 characters). Their
+  format is not public, so they are only searched for the card's printed
+  numbers. A printed number missing from the QR is `qr_number_not_found`
+  (note).
+- The dense NID QR could not be read from the phone photos tested so far,
+  even with sharpening (`qr_not_read`, note). A close, sharp photo of the
+  back is needed, and the format still has to be learned from one that
+  decodes.
 
 The first live run with DocShield showed where its reading goes wrong, so
 fields are cleaned before any comparison:
@@ -459,3 +491,71 @@ The thresholds are starting values to be tuned on reviewed Nepali documents
 
 GPU: install `onnxruntime-gpu` in place of `onnxruntime`; InsightFace picks
 CUDA automatically.
+
+## 12. Operations
+
+### Background checks and callbacks
+
+A check takes 50–90 s, mostly DocShield over the tunnel. LianInbox should not
+wait for it:
+
+```
+POST /v1/checks  image=…  external_ref=contact-1042  mode=async  callback_url=https://lianinbox/…/id-verify
+→ 202 {"id": "…", "status": "processing", "verdict": "processing", …}
+… later, from ID Verify to callback_url:
+POST {"event": "check.completed", "check": {…same body as GET /v1/checks/{id}…}}
+     X-IDVerify-Event: check.completed
+     X-IDVerify-Signature: sha256=<HMAC-SHA256 of the raw body with WEBHOOK_SECRET, or API_KEY if empty>
+```
+
+- **Workers.** `CHECK_WORKERS` threads (default 2) run checks.
+- **Order per customer.** Checks of the same `external_ref` run one after
+  another, so each sees the ones before it.
+- **Comparisons.** A check still `processing` is not compared with or
+  counted as a duplicate.
+- **Callbacks.** Retried 3 times (after 2, 10 and 30 s). The outcome is
+  stored in `checks.callback_status` and shown as `callback.status`. Without
+  a callback, poll `GET /v1/checks/{id}` until `status` is `done`.
+- **Sync mode.** `mode=sync` (the default, used by the UI) answers with the
+  finished result. It still sends the callback if `callback_url` is given.
+- **Restarts.** A check a restart left `processing` is queued again on
+  start-up.
+- **Crashes.** If processing itself crashes, the check gets `status: error`,
+  is flagged, and has the reason `processing_failed`.
+- **New columns.** `checks.status` (processing / done / error),
+  `callback_url`, `callback_status`.
+
+### Health
+
+`/health` used to report DocShield "online" when it could list models, even
+while every check got a 404 (the model was not loaded). Now:
+
+- **`working`** comes from a tiny real chat request, cached for
+  `DOCSHIELD_PROBE_SECONDS` (300).
+- **`probe`** holds that request's result, error and latency.
+- **`last_ok_at`, `last_error`, `last_error_at`** record what happened on
+  real checks.
+- **The UI** shows "working", "reachable but not answering" or
+  "unreachable". Hovering over the health line shows the error.
+
+### Database migrations
+
+The schema lives in Alembic migrations (`app/migrations/versions/`,
+baseline `0001`). The server runs `upgrade head` on start-up.
+
+- **Older databases.** A database created before migrations (tables, no
+  `alembic_version`) gets the columns and indexes it lacks, then is marked
+  as the latest version. Existing rows get `status = done`. Tested on SQLite
+  and MySQL.
+- **Changing the schema.** Edit `app/models.py`, then run
+  `python -m app.migrate revision "what changed"`, review the generated
+  file, and commit it.
+- **The guard.** `tests/test_migrations.py` fails when the models and the
+  migrations disagree.
+- **Other commands:** `python -m app.migrate current | history | downgrade -1`.
+
+| Variable | Default | |
+|---|---|---|
+| `CHECK_WORKERS` | `2` | background checks in parallel |
+| `WEBHOOK_SECRET` | empty (= `API_KEY`) | signs callbacks |
+| `DOCSHIELD_PROBE_SECONDS` | `300` | how often `/health` tests DocShield for real |

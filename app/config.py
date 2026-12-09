@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     builtin_models_dir: Path = ROOT / "models"
     max_upload_mb: int = 10
 
+    # Background checks (POST /v1/checks mode=async): parallel workers, and the key used to sign
+    # callbacks (X-IDVerify-Signature: sha256=HMAC of the body). Empty secret = API_KEY.
+    check_workers: int = 2
+    webhook_secret: str = ""
+
     docshield_enabled: bool = True
     docshield_base_url: str = ""
     docshield_api_key: str = ""
@@ -33,6 +38,8 @@ class Settings(BaseSettings):
     docshield_temperature: float = 0.2
     docshield_timeout: float = 120.0
     docshield_structured: bool = True
+    # /health sends a tiny real request to DocShield at most this often
+    docshield_probe_seconds: int = 300
 
     docuguard_enabled: bool = True
 

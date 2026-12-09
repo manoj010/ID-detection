@@ -17,3 +17,7 @@ scikit-learn>=1.4
 # Stage 3 faces. For an NVIDIA GPU replace onnxruntime with onnxruntime-gpu.
 insightface>=2.1
 onnxruntime>=1.18
+# QR code on the back of the National ID
+zxing-cpp>=2.2
+# Database migrations
+alembic>=1.13

@@ -11,6 +11,8 @@ import unicodedata
 from datetime import date
 from difflib import SequenceMatcher
 
+from app.rules.translit import to_latin
+
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
@@ -127,7 +129,8 @@ def norm_name(value) -> str:
     s = re.sub(r"[^\w\s]", " ", s)
     if not _DEVANAGARI.search(s):
         # common romanisation variants of Nepali names
-        for a, b in (("aa", "a"), ("ee", "i"), ("oo", "u"), ("w", "v"), ("ph", "f"), ("sh", "s")):
+        # व is written b, v or w in English (Bishnu / Vishnu), so all three fold to b
+        for a, b in (("aa", "a"), ("ee", "i"), ("oo", "u"), ("w", "b"), ("v", "b"), ("ph", "f"), ("sh", "s")):
             s = s.replace(a, b)
     return " ".join(sorted(s.split()))
 
@@ -136,14 +139,23 @@ def same_script(a: str, b: str) -> bool:
     return bool(_DEVANAGARI.search(a)) == bool(_DEVANAGARI.search(b))
 
 
-def name_similarity(a, b) -> float | None:
-    """0..1, or None when the two are in different scripts (no transliteration yet)."""
-    if not (a and b) or not same_script(str(a), str(b)):
-        return None
+def name_compare(a, b) -> tuple[float | None, bool]:
+    """(similarity 0..1 or None, cross_script). A Devanagari name compared with a Latin one is
+    transliterated first; that is less certain, so callers judge it more gently."""
+    if not (a and b):
+        return None, False
+    a, b = str(a), str(b)
+    cross = not same_script(a, b)
+    if cross:
+        a, b = (to_latin(a) if _DEVANAGARI.search(a) else a), (to_latin(b) if _DEVANAGARI.search(b) else b)
     na, nb = norm_name(a), norm_name(b)
     if not na or not nb:
-        return None
-    return SequenceMatcher(None, na, nb).ratio()
+        return None, cross
+    return SequenceMatcher(None, na, nb).ratio(), cross
+
+
+def name_similarity(a, b) -> float | None:
+    return name_compare(a, b)[0]
 
 
 def citizenship_number(fields: dict, doc_type: str | None) -> str:
@@ -201,17 +213,33 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
         if x != y:
             add("gender_mismatch", "warn", f"Gender is {x} here but {y} on the earlier document.", "gender")
 
-    for key, label in NAME_FIELDS.items():
-        x, y = a.get(key) or "", b.get(key) or ""
-        score = name_similarity(x, y)
+    def judge_name(key, label, x, y):
+        score, cross = name_compare(x, y)
         if score is None:
-            continue
-        status = "match" if score >= 0.85 else "variant" if score >= 0.6 else "differs"
-        record(key, x, y, status, score)
+            return
+        if cross:  # transliterated: match from 0.8, and only a very different name needs a person
+            status = "match" if score >= 0.8 else "variant" if score >= 0.4 else "differs"
+        else:
+            status = "match" if score >= 0.85 else "variant" if score >= 0.6 else "differs"
+        out[key] = {"this": x, "other": y, "status": status, "score": round(score, 2), "cross_script": cross}
         if status == "differs":
             add("name_mismatch", "warn", f"The {label} is '{x}' here but '{y}' on the earlier document.", key)
         elif status == "variant":
             add("name_variant", "note", f"The {label} is spelled '{x}' here and '{y}' on the earlier document.", key)
+
+    # The holder's name: same script where both documents have it, otherwise English against Nepali
+    en_a, np_a, en_b, np_b = (a.get("full_name_en") or "", a.get("full_name_np") or "",
+                              b.get("full_name_en") or "", b.get("full_name_np") or "")
+    if en_a and en_b:
+        judge_name("full_name_en", "name", en_a, en_b)
+    if np_a and np_b:
+        judge_name("full_name_np", "name (Nepali)", np_a, np_b)
+    if not (en_a and en_b) and not (np_a and np_b):
+        x, y = (en_a, np_b) if en_a and np_b else (np_a, en_b)
+        if x and y:
+            judge_name("full_name", "name", x, y)
+    for key in ("father_name", "mother_name"):
+        judge_name(key, NAME_FIELDS[key], a.get(key) or "", b.get(key) or "")
     return out, issues
 
 
