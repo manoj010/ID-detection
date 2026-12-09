@@ -632,52 +632,106 @@ $('#preview-run').addEventListener('click', async () => {
 })
 
 // ── Settings tab ────────────────────────────────────────────────────────
-async function loadSettings() {
+// Rarely changed options go under "Advanced" in their card
+const ADVANCED = new Set(['docshield_auth_header', 'docshield_auth_scheme', 'docshield_temperature', 'docshield_structured', 'docshield_probe_seconds',
+  'ocr_timeout', 'ocr_structured', 'face_match_threshold', 'face_match_threshold_aged', 'face_different_threshold'])
+const GROUPS = {
+  'Text and content check (DocShield)': { icon: '📝', blurb: 'Reads the document and judges it. Runs on an OpenAI-compatible server such as LM Studio.', test: '/v1/settings/test-docshield', toggle: 'docshield_enabled' },
+  'Text reader (second reader / OCR)': { icon: '🔎', blurb: 'A second vision model (for example a Qwen VL) that only reads the text. Compared with DocShield field by field.', test: '/v1/settings/test-ocr', toggle: 'ocr_enabled' },
+  'Image forgery check (DocuGuard)': { icon: '🖼️', blurb: 'Image models that look for editing and tampering. Runs on this server.', toggle: 'docuguard_enabled' },
+  'Photo check (faces)': { icon: '🙂', blurb: 'Finds the holder\'s photo and compares photos across a customer\'s documents.', toggle: 'face_enabled' },
+  Other: { icon: '⚙️', blurb: 'Uploads, duplicate detection and when a trained model goes live.' },
+}
+
+function settingField(i) {
+  const id = `set-${i.key}`
+  const b = { 'data-orig': i.type === 'secret' ? '' : String(i.value) }
+  const attrs = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(' ')
+  let input
+  if (i.type === 'choice') {
+    input = `<select id="${id}" name="${i.key}" ${attrs(b)}>${i.options.map((o) => `<option value="${o}" ${i.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+  } else if (i.type === 'bool') {
+    input = `<label class="switch"><input type="checkbox" id="${id}" name="${i.key}" ${i.value ? 'checked' : ''} data-orig="${i.value}" /><span class="slider"></span></label>`
+  } else if (i.type === 'secret') {
+    input = `<span class="secret"><input id="${id}" name="${i.key}" type="password" autocomplete="new-password" data-orig="" placeholder="${i.is_set ? '•••••••• saved. Type to replace' : 'not set'}" />
+      <button type="button" class="ghost" data-peek="${id}" title="Show what you typed">👁</button></span>`
+  } else {
+    const num = ['int', 'float'].includes(i.type)
+    input = `<input id="${id}" name="${i.key}" ${num ? 'type="number" step="any"' : ''} value="${esc(i.value)}" ${attrs(b)} />`
+  }
+  const src = i.from_web
+    ? `<span class="badge b-reviewed">changed here</span> <a href="#" data-reset="${i.key}" title="Remove the change; the value from .env applies again">Use .env value</a>`
+    : '<span class="muted">from .env</span>'
+  return `<div class="set-row">
+    <div class="set-label"><label for="${id}">${esc(i.label)}</label>${i.help ? `<div class="muted small">${esc(i.help)}</div>` : ''}</div>
+    <div class="set-input">${input}</div>
+    <div class="set-src">${src}</div></div>`
+}
+
+function settingsGroup(name, items) {
+  const g = GROUPS[name] || { icon: '', blurb: '' }
+  const main = items.filter((i) => !ADVANCED.has(i.key) && i.key !== g.toggle)
+  const adv = items.filter((i) => ADVANCED.has(i.key))
+  const toggle = items.find((i) => i.key === g.toggle)
+  return `<section class="card set-card" data-group="${esc(name)}">
+    <div class="set-head">
+      <div><h2>${g.icon} ${esc(name)}</h2><p class="muted">${esc(g.blurb)}</p></div>
+      ${toggle ? `<div class="set-switch"><span class="muted">${toggle.value ? 'In use' : 'Off'}</span>${settingField({ ...toggle, label: '', help: '' }).match(/<label class="switch">[\s\S]*?<\/label>/)[0]}</div>` : ''}
+    </div>
+    ${main.map(settingField).join('')}
+    ${adv.length ? `<details class="set-adv"><summary>Advanced (${adv.length})</summary>${adv.map(settingField).join('')}</details>` : ''}
+    ${g.test ? `<div class="set-test"><button type="button" class="secondary" data-test="${g.test}">Test the connection</button><span class="muted" data-test-out></span>
+      <span class="muted small">Save first to test new values.</span></div>` : ''}
+  </section>`
+}
+
+function markDirty() {
+  const form = $('#settings-form')
+  const changed = $$('#settings-form [name]').filter((el) => (el.type === 'checkbox' ? String(el.checked) !== el.dataset.orig : el.value !== (el.dataset.orig ?? el.value)))
+  $('#set-save').disabled = changed.length === 0
+  $$('.set-switch').forEach((w) => { w.querySelector('.muted').textContent = w.querySelector('input').checked ? 'In use' : 'Off' })
+  $('#set-state').textContent = changed.length ? `${changed.length} unsaved change${changed.length > 1 ? 's' : ''}` : 'All changes saved'
+  form.classList.toggle('dirty', changed.length > 0)
+}
+
+async function loadSettings(note = '') {
   const form = $('#settings-form')
   try {
     const { items } = await api('/v1/settings')
     const groups = [...new Set(items.map((i) => i.group))]
-    const field = (i) => {
-      const id = `set-${i.key}`
-      const input = i.type === 'choice'
-        ? `<select id="${id}" name="${i.key}">${i.options.map((o) => `<option value="${o}" ${i.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
-        : i.type === 'bool'
-        ? `<select id="${id}" name="${i.key}"><option value="true" ${i.value ? 'selected' : ''}>On</option><option value="false" ${i.value ? '' : 'selected'}>Off</option></select>`
-        : i.type === 'secret'
-          ? `<input id="${id}" name="${i.key}" type="password" autocomplete="new-password" placeholder="${i.is_set ? '•••••••• saved (type to replace)' : 'not set'}" />`
-          : `<input id="${id}" name="${i.key}" ${['int', 'float'].includes(i.type) ? 'type="number" step="any"' : ''} value="${esc(i.value)}" />`
-      return `<div class="set-row"><label for="${id}">${esc(i.label)}</label>${input}
-        <span class="muted">${i.from_web ? `<span class="badge b-reviewed">set here</span> <a href="#" data-reset="${i.key}">Use .env value</a>` : 'from .env'}${i.help ? ' · ' + esc(i.help) : ''}</span></div>`
-    }
-    form.innerHTML = groups.map((g) => `<h2>${esc(g)}</h2>${items.filter((i) => i.group === g).map(field).join('')}
-      ${g.startsWith('Text and content') ? '<div class="row-form"><button type="button" class="secondary" id="set-test">Test the connection</button><span id="set-test-out" class="muted"></span></div>' : ''}
-      ${g.startsWith('Text reader') ? '<div class="row-form"><button type="button" class="secondary" id="set-test-ocr">Test the connection</button><span id="set-test-ocr-out" class="muted"></span></div>' : ''}`).join('') +
-      '<div class="row-form"><button type="submit">Save settings</button><span id="set-msg" class="muted"></span></div>'
+    form.innerHTML = groups.map((g) => settingsGroup(g, items.filter((i) => i.group === g))).join('') +
+      `<div class="set-bar"><span id="set-state" class="muted"></span><span id="set-msg" class="muted">${esc(note)}</span>
+       <button type="button" class="secondary" id="set-discard">Discard</button><button type="submit" id="set-save" disabled>Save settings</button></div>`
+    form.addEventListener('input', markDirty)
+    form.addEventListener('change', markDirty)
+    $('#set-discard').addEventListener('click', () => loadSettings())
+    $$('#settings-form [data-peek]').forEach((b) => b.addEventListener('click', () => {
+      const el = document.getElementById(b.dataset.peek)
+      el.type = el.type === 'password' ? 'text' : 'password'
+    }))
     $$('#settings-form [data-reset]').forEach((a) => a.addEventListener('click', async (e) => {
       e.preventDefault()
-      try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); loadSettings(); loadHealth() } catch (err) { $('#set-msg').textContent = err.message }
+      try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); await loadSettings('Back to the .env value.'); loadHealth() } catch (err) { $('#set-msg').textContent = err.message }
     }))
-    const wireTest = (btn, outSel, path) => $(btn)?.addEventListener('click', async () => {
-      const out = $(outSel)
-      out.textContent = ' Testing… (save first to test new values)'
+    $$('#settings-form [data-test]').forEach((btn) => btn.addEventListener('click', async () => {
+      const out = btn.parentElement.querySelector('[data-test-out]')
+      out.textContent = 'Testing…'
       try {
-        const r = await api(path, { method: 'POST' })
-        out.innerHTML = r.ok ? ` <span class="badge b-real">working</span> answered in ${r.latency_ms} ms` : ` <span class="badge b-fake">failed</span> ${esc(r.error || '')}`
+        const r = await api(btn.dataset.test, { method: 'POST' })
+        out.innerHTML = r.ok ? `<span class="badge b-real">working</span> answered in ${r.latency_ms} ms` : `<span class="badge b-fake">failed</span> ${esc(r.error || '')}`
       } catch (err) { out.textContent = err.message }
-    })
-    wireTest('#set-test', '#set-test-out', '/v1/settings/test-docshield')
-    wireTest('#set-test-ocr', '#set-test-ocr-out', '/v1/settings/test-ocr')
+    }))
+    markDirty()
   } catch (err) { form.innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
 
 $('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const values = {}
-  $$('#settings-form [name]').forEach((el) => { values[el.name] = el.value })
+  $$('#settings-form [name]').forEach((el) => { values[el.name] = el.type === 'checkbox' ? String(el.checked) : el.value })
   try {
     const r = await api('/v1/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, updated_by: $('#reviewer-name')?.value || null }) })
-    await loadSettings()
-    $('#set-msg').textContent = r.changed.length ? `Saved (${r.changed.length} changed).` : 'Nothing changed.'
+    await loadSettings(r.changed.length ? `Saved (${r.changed.length} changed).` : 'Nothing changed.')
     loadHealth()
   } catch (err) { $('#set-msg').textContent = err.message }
 })
