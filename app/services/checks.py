@@ -239,7 +239,7 @@ def process_check(db: Session, check: Check) -> Check:
     rules["identity"] = identity.check(db, ref=ref, fields=fields, doc_type=hint,
                                        embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
                                        qr=rules["qr"], exclude_id=check.id)
-    rules["confidence"] = confidence.check(confidence.thresholds(db), docshield, docuguard, face)
+    rules["confidence"] = confidence.check(confidence.thresholds(db), docshield, docuguard, None if photo_only else face)  # a plain photo is judged by its match, not by how sure the detector is
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
     check.status = "done"

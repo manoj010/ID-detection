@@ -68,3 +68,10 @@ def test_the_ref_is_made_up_when_left_empty_and_the_count_is_limited(client, eng
     assert res.json()["external_ref"].startswith("person-")
     many = [("images", (f"{i}.png", png((i, 1, 1)), "image/png")) for i in range(11)]
     assert client.post("/v1/checks/batch", headers=CLIENT, files=many).status_code == 422
+
+
+def test_a_tight_portrait_the_detector_is_unsure_of_still_passes_when_it_matches(client, engines):
+    engines.face.faces = [fake_face(seed=5, score=0.7)]   # below the 80% photo bar
+    send(client, ["citizenship_front", "passport_photo"])
+    doc = customer(client)["documents"][1]
+    assert doc["verdict"] == "likely_real" and "low_confidence_face" not in doc["flag_reasons"]
