@@ -58,13 +58,36 @@ async function loadHealth() {
   if (AUTH_REQUIRED && !localStorage.getItem(KEY)) askKey()
   DOC_TYPES = h.doc_types
   $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
-  const d = h.docshield
-  const ds = !d.enabled ? 'off' : !d.configured ? 'not set' : d.working ? 'working'
-    : d.reachable ? 'reachable but not answering' : 'unreachable'
-  $('#health').title = d.enabled && !d.working ? `Text and content check: ${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}` : ''
-  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · Text check ${ds} · Image check ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})` +
-    ` · Photo check ${!h.face?.enabled ? 'off' : h.face.error ? 'error' : h.face.loaded ? 'loaded' : 'load on first check'}`
+  renderHealth(h)
 }
+
+// A small light per service: green = working, amber = needs attention, red = down, grey = switched off.
+const pill = (state, label, tip = '') => `<span class="pill" title="${esc(tip)}"><i class="dot ${state}"></i>${esc(label)}</span>`
+function renderHealth(h) {
+  const d = h.docshield
+  const ds = !d.enabled ? pill('off', 'Text check off', 'Switched off in Settings')
+    : !d.configured ? pill('warn', 'Text check not set', 'Set the DocShield URL in Settings')
+    : d.working ? pill('on', 'Text check online', d.probe?.latency_ms != null ? `Answered in ${d.probe.latency_ms} ms` : '')
+    : pill('bad', d.reachable ? 'Text check not answering' : 'Text check offline',
+      `${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}`)
+  const o = h.ocr
+  const ocr = !o?.enabled ? '' : pill(o.configured ? 'on' : 'warn', o.configured ? 'Text reader on' : 'Text reader not set', o.model || '')
+  const g = h.docuguard
+  const img = !g.enabled ? pill('off', 'Image check off')
+    : g.builtin_models > 0 ? pill('on', `Image check · ${g.builtin_models} models`, `Running on ${g.device}`)
+    : pill('bad', 'Image check: no models', 'Copy the model files, see models/README.md')
+  const f = h.face
+  const face = !f?.enabled ? pill('off', 'Photo check off')
+    : f.error ? pill('bad', 'Photo check error', f.error)
+    : f.loaded ? pill('on', 'Photo check ready', f.model)
+    : pill('warn', 'Photo check loads on first use', 'The face model loads when the first photo arrives')
+  $('#health').innerHTML = pill('on', 'Server online') + pill(h.database ? 'on' : 'bad', h.database ? 'Database ok' : 'Database down') + ds + ocr + img + face
+}
+async function pollHealth() {
+  try { renderHealth(await (await fetch('/health')).json()) }
+  catch { $('#health').innerHTML = pill('bad', 'Server offline', 'The page cannot reach the server') }
+}
+setInterval(pollHealth, 30000)
 
 // ── Result rendering (shared by Check and Review) ──────────────────────
 function fmtTimings(c) {
@@ -766,7 +789,7 @@ $('#danger-go').addEventListener('click', async () => {
     const r = await postJson('/v1/data/reset', { confirm: $('#danger-confirm').value, include_config: $('#danger-config').checked })
     msg.textContent = `Done: ${r.deleted.checks} checks, ${r.deleted.training_samples} samples, ${r.deleted.trained_models} trained models and ${r.files_removed} files deleted${r.config_reset ? '; rules and settings reset' : ''}.`
     $('#danger-confirm').value = ''; $('#danger-go').disabled = true
-    loadDanger(); loadHealth(); if (r.config_reset) loadSettings()
+    loadDanger(); pollHealth(); if (r.config_reset) loadSettings()
   } catch (err) { msg.textContent = err.message }
 })
 
@@ -788,7 +811,7 @@ async function loadSettings(note = '') {
     }))
     $$('#settings-form [data-reset]').forEach((a) => a.addEventListener('click', async (e) => {
       e.preventDefault()
-      try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); await loadSettings('Back to the .env value.'); loadHealth() } catch (err) { $('#set-msg').textContent = err.message }
+      try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); await loadSettings('Back to the .env value.'); pollHealth() } catch (err) { $('#set-msg').textContent = err.message }
     }))
     $$('#settings-form [data-test]').forEach((btn) => btn.addEventListener('click', async () => {
       const out = btn.parentElement.querySelector('[data-test-out]')
@@ -809,7 +832,7 @@ $('#settings-form').addEventListener('submit', async (e) => {
   try {
     const r = await api('/v1/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, updated_by: $('#reviewer-name')?.value || null }) })
     await loadSettings(r.changed.length ? `Saved (${r.changed.length} changed).` : 'Nothing changed.')
-    loadHealth()
+    pollHealth()
   } catch (err) { $('#set-msg').textContent = err.message }
 })
 
