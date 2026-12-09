@@ -163,3 +163,16 @@ class Rule(Base):
     created_by: Mapped[str | None] = mapped_column(String(191))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class ConfidenceRule(Base):
+    """Minimum confidence (percent) an engine needs for its "real" answer to be trusted on its own.
+    Below it the check goes to staff review instead of being called likely real."""
+
+    __tablename__ = "confidence_rules"
+
+    module: Mapped[str] = mapped_column(String(16), primary_key=True)  # docshield | docuguard | face
+    min_confidence: Mapped[float] = mapped_column(Float, default=80.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_by: Mapped[str | None] = mapped_column(String(191))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

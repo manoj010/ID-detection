@@ -66,6 +66,11 @@
     <section id="tab-rules" class="tab">
       <p class="muted">Rules steer every check. <b>Instructions</b> are added to what DocShield is asked (it follows them loosely).
         <b>Field tests</b> run in code on the values DocShield read, so they are reliable: a failed test flags the check.</p>
+      <div class="card">
+        <h2>Confidence needed to trust a "real" answer</h2>
+        <p class="muted">If an engine says real but is less sure than this percentage, the check is not called likely real: it goes to staff review.</p>
+        <div id="confidence-list"></div>
+      </div>
       <div id="rules-list"></div>
       <form id="rule-form" class="card">
         <h2 id="rule-form-title">Add a rule</h2>

@@ -65,6 +65,21 @@ A check's result lists the instructions it used in `rules.instructions`, and eac
 `rules.fields.issues` (with its `rule` name). Rules are read at the start of each check, so a
 change applies to the next one.
 
+## Confidence bars
+
+Each module has a minimum confidence, 80% by default. If DocShield or DocuGuard says *real*
+with less confidence than its bar, or the face detector is less sure than its bar that the
+document photo is a face, the check is **inconclusive** (flagged for review) instead of likely
+real. A *fake* answer is always flagged, whatever its confidence. Set the bars in the Rules tab
+(top card) or with the API; switch a module's bar off to ignore it.
+
+```
+GET /v1/rules/confidence
+PUT /v1/rules/confidence/docshield     {"min_confidence": 85, "enabled": true}   # docshield | docuguard | face
+```
+
+The issue shows as `low_confidence_<module>` in `rules.confidence.issues`.
+
 ## Limits
 
 - Regular expressions run on the first 300 characters of a value; only admins can set them.

@@ -180,7 +180,7 @@ function renderRules(rules, fields) {
   if (!rules) return ''
   const dup = rules.duplicates || { matches: [] }
   const mrz = rules.fields?.mrz
-  const issues = rules.fields?.issues || []
+  const issues = [...(rules.fields?.issues || []), ...(rules.confidence?.issues || [])]
   const dupHtml = dup.matches.length
     ? `<ul>${dup.matches.map((m) => `<li>${m.exact ? 'Same file' : `Near-identical (distance ${m.distance})`} as check
         <code>${esc(m.check_id.slice(0, 8))}</code> ${m.external_ref ? 'ref ' + esc(m.external_ref) : 'no ref'}
@@ -502,7 +502,27 @@ function editRule(r) {
   f.scrollIntoView({ behavior: 'smooth' })
 }
 
+async function loadConfidence() {
+  try {
+    const { items } = await api('/v1/rules/confidence')
+    $('#confidence-list').innerHTML = `<table><tr><th>On</th><th>Module</th><th>Minimum %</th><th></th></tr>${items.map((i) => `<tr>
+      <td><input type="checkbox" data-c-on="${i.module}" ${i.enabled ? 'checked' : ''} /></td><td>${esc(i.label)}</td>
+      <td><input type="number" min="0" max="100" step="1" value="${i.min_confidence}" data-c-min="${i.module}" style="width:80px" /></td>
+      <td><button class="secondary" data-c-save="${i.module}">Save</button> <span class="muted" data-c-msg="${i.module}"></span></td></tr>`).join('')}</table>`
+    $$('#confidence-list [data-c-save]').forEach((b) => b.addEventListener('click', async () => {
+      const m = b.dataset.cSave
+      const msg = $(`[data-c-msg="${m}"]`)
+      try {
+        await api(`/v1/rules/confidence/${m}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ min_confidence: +$(`[data-c-min="${m}"]`).value, enabled: $(`[data-c-on="${m}"]`).checked, updated_by: $('#reviewer-name').value || null }) })
+        msg.textContent = 'Saved.'
+      } catch (err) { msg.textContent = err.message }
+    }))
+  } catch (err) { $('#confidence-list').innerHTML = `<p class="err">${esc(err.message)}</p>` }
+}
+
 async function loadRules() {
+  loadConfidence()
   try {
     const { items, options } = await api('/v1/rules')
     RULE_OPTS = options

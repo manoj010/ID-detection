@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.engines.docshield import _user_prompt
-from app.models import Rule
+from app.models import ConfidenceRule, Rule
+from app.services import confidence as conf_svc
 from app.services import instructions as svc
 from app.services.checks import DOC_TYPES, normalize_doc_type
 
@@ -74,6 +75,34 @@ def list_rules(doc_type: Optional[str] = None, db: Session = Depends(get_db)):
             "severities": list(svc.SEVERITIES),
         },
     }
+
+
+class ConfidenceIn(BaseModel):
+    min_confidence: float = Field(ge=0, le=100)
+    enabled: bool = True
+    updated_by: Optional[str] = None
+
+
+def _conf_out(r: ConfidenceRule) -> dict:
+    return {"module": r.module, "label": conf_svc.MODULES[r.module], "min_confidence": r.min_confidence, "enabled": r.enabled}
+
+
+@router.get("/confidence")
+def list_confidence(db: Session = Depends(get_db)):
+    """The minimum confidence (percent) each module needs for its 'real' answer to count without review."""
+    rows = {r.module: r for r in db.scalars(select(ConfidenceRule)).all()}
+    return {"items": [_conf_out(rows[m]) for m in conf_svc.MODULES if m in rows]}
+
+
+@router.put("/confidence/{module}")
+def set_confidence(module: str, body: ConfidenceIn, db: Session = Depends(get_db)):
+    if module not in conf_svc.MODULES:
+        raise HTTPException(404, f"Unknown module. Use one of: {', '.join(conf_svc.MODULES)}")
+    row = db.get(ConfidenceRule, module) or ConfidenceRule(module=module)
+    row.min_confidence, row.enabled, row.updated_by = body.min_confidence, body.enabled, body.updated_by
+    db.add(row)
+    db.commit()
+    return _conf_out(row)
 
 
 @router.get("/prompt-preview")

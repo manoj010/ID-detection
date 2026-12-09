@@ -42,7 +42,7 @@ def test_database_from_before_migrations_is_brought_up_to_date(tmp_path):
     assert {"training_samples", "trained_models", "alembic_version"} <= set(insp.get_table_names())
     with engine.connect() as conn:
         assert conn.execute(text("SELECT status FROM checks WHERE id='old1'")).scalar() == "done"
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0004"
     upgrade(engine)  # running again changes nothing
 
 

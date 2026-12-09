@@ -4,8 +4,10 @@ DocShield is the `docshield-7b` vision model. It runs in **LM Studio** (an OpenA
 server), usually on one machine that the others reach over a URL. Only the machine that runs
 LM Studio needs the model file.
 
-The `.gguf` file is not on the machine this pack was built on, so it is not included. If you
-have it, put it in this folder (e.g. `docshield-7b-q8_0.gguf`, plus its `mmproj` file if it has
+**Download:** https://huggingface.co/vankey/DocShield-7B
+
+The `.gguf` file is not in the shared pack (it is large and has its own download above).
+Download it, then put it in this folder (e.g. `docshield-7b-q8_0.gguf`, plus its `mmproj` file if it has
 one) before zipping the pack; `install.ps1` / `install.sh` then copy it into LM Studio's folder.
 
 Set it up in LM Studio:

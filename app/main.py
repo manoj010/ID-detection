@@ -12,7 +12,7 @@ from app.db import init_engine, session_factory
 from app.engines import get_engines
 from app.routes import checks, customers, models, rules, training
 from app.services.checks import DOC_TYPES
-from app.services import instructions, worker
+from app.services import confidence, instructions, worker
 from app.services.training import fail_interrupted_runs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,6 +30,7 @@ async def lifespan(app: FastAPI):
     with session_factory()() as db:
         fail_interrupted_runs(db)
         instructions.seed_defaults(db)
+        confidence.seed_defaults(db)
     if s.docuguard_enabled:
         found = get_engines().docuguard.status()["builtin_found"]
         if not found:

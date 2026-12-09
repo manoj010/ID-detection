@@ -16,7 +16,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import duplicates, faces, identity, instructions, qr
+from app.services import confidence, duplicates, faces, identity, instructions, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake":
         reasons.append("docuguard_fake")
-    issues = [i for key in ("fields", "face", "qr", "identity") for i in (rules.get(key) or {}).get("issues", [])]
+    issues = [i for key in ("fields", "face", "qr", "identity", "confidence") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -179,6 +179,7 @@ def process_check(db: Session, check: Check) -> Check:
     rules["identity"] = identity.check(db, ref=ref, fields=ds_fields, doc_type=hint,
                                        embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
                                        qr=rules["qr"], exclude_id=check.id)
+    rules["confidence"] = confidence.check(confidence.thresholds(db), docshield, docuguard, face)
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
     check.status = "done"

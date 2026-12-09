@@ -9,7 +9,7 @@ the code, this README and the install scripts; the model files come from the sha
 |---|---|---|---|
 | `docuguard/` | 8 DocuGuard `.pth` files: document type, real/fake and fraud type (ViT / ResNet) | 560 MB | `models/` |
 | `insightface/models/buffalo_l/` | InsightFace face models (detector + ArcFace) | 326 MB | `storage/insightface/models/buffalo_l/` |
-| `docshield/` | `docshield-7b` for LM Studio, only for the machine that runs DocShield | – | LM Studio's model folder |
+| `docshield/` | `docshield-7b` for LM Studio ([download](https://huggingface.co/vankey/DocShield-7B)), only for the machine that runs DocShield | – | LM Studio's model folder |
 | `CHECKSUMS.sha256` | SHA-256 of every file above | | used by the install script |
 
 ## Set up on a new machine
@@ -33,7 +33,7 @@ To copy by hand instead: `docuguard/*.pth` → `models/`, and the `buffalo_l` fo
 
 ## DocShield
 
-See [docshield/README.md](docshield/README.md). It needs LM Studio and the `docshield-7b`
+Download the model from https://huggingface.co/vankey/DocShield-7B and see [docshield/README.md](docshield/README.md). It needs LM Studio and the `docshield-7b`
 model on one machine; the rest of the setup only needs that machine's URL.
 
 ## Making the pack (for whoever shares it)

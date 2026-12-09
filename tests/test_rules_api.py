@@ -91,3 +91,63 @@ def test_placeholder_detection():
         assert is_placeholder(v), v
     for v in ("528491036", "32-01-80-00543", "Prabin Bhattarai", "2043-04-12"):
         assert not is_placeholder(v), v
+
+
+def test_confidence_defaults_and_low_confidence_needs_review(client, engines):
+    items = client.get("/v1/rules/confidence", headers=CLIENT).json()["items"]
+    assert {i["module"]: i["min_confidence"] for i in items} == {"docshield": 80, "docuguard": 80, "face": 80}
+    assert upload_check(client).json()["verdict"] == "likely_real"  # 90 / 80 / 90 are all at or above the bar
+
+    engines.docshield.result["confidence"] = 70
+    body = upload_check(client, color=(9, 9, 9)).json()
+    assert body["verdict"] == "inconclusive" and body["flagged"] is True
+    assert "low_confidence_docshield" in body["flag_reasons"]
+
+    # lower the bar and the same answer is trusted
+    r = client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 60})
+    assert r.status_code == 200
+    assert upload_check(client, color=(8, 8, 8)).json()["verdict"] == "likely_real"
+    # switched off = no bar
+    client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 99, "enabled": False})
+    assert upload_check(client, color=(7, 7, 7)).json()["verdict"] == "likely_real"
+
+
+def test_confidence_validation(client):
+    assert client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 150}).status_code == 422
+    assert client.put("/v1/rules/confidence/nope", headers=CLIENT, json={"min_confidence": 50}).status_code == 404
+
+
+def test_docuguard_low_confidence(client, engines):
+    client.put("/v1/rules/confidence/docuguard", headers=CLIENT, json={"min_confidence": 85})
+    body = upload_check(client).json()  # the fake DocuGuard says real at 80%
+    assert "low_confidence_docuguard" in body["flag_reasons"]
+
+
+def test_confidence_defaults_and_low_confidence_needs_review(client, engines):
+    items = client.get("/v1/rules/confidence", headers=CLIENT).json()["items"]
+    assert {i["module"]: i["min_confidence"] for i in items} == {"docshield": 80, "docuguard": 80, "face": 80}
+    assert upload_check(client).json()["verdict"] == "likely_real"  # 90 / 80 / 90 are all at or above the bar
+
+    engines.docshield.result["confidence"] = 70
+    body = upload_check(client, color=(9, 9, 9)).json()
+    assert body["verdict"] == "inconclusive" and body["flagged"] is True
+    assert "low_confidence_docshield" in body["flag_reasons"]
+
+    # lower the bar and the same answer is trusted
+    r = client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 60})
+    assert r.status_code == 200
+    assert upload_check(client, color=(8, 8, 8)).json()["verdict"] == "likely_real"
+    # switched off = no bar
+    client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 99, "enabled": False})
+    assert upload_check(client, color=(7, 7, 7)).json()["verdict"] == "likely_real"
+
+
+def test_confidence_validation(client):
+    assert client.put("/v1/rules/confidence/docshield", headers=CLIENT, json={"min_confidence": 150}).status_code == 422
+    assert client.put("/v1/rules/confidence/nope", headers=CLIENT, json={"min_confidence": 50}).status_code == 404
+
+
+def test_docuguard_low_confidence(client, engines):
+    client.put("/v1/rules/confidence/docuguard", headers=CLIENT, json={"min_confidence": 85})
+    body = upload_check(client).json()  # the fake DocuGuard says real at 80%
+    assert "low_confidence_docuguard" in body["flag_reasons"]
