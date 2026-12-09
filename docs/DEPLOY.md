@@ -2,7 +2,7 @@
 
 ## 0. The quick way
 
-On the new computer: install Docker, unzip the [model pack](../model-pack/README.md) into the project folder, then run
+On the new computer: install Docker, unzip the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing) into the project folder, then run
 
 ```
 .\setup.ps1        # Windows (PowerShell)
@@ -16,7 +16,7 @@ It checks Docker, installs and verifies the models, creates `.env`, asks for the
 | Item | How |
 |---|---|
 | Code | `git clone git@github.com:manoj010/ID-detection.git` |
-| Model files (8 × `.pth`, ~560 MB) | Not in git. Get the [model pack](../model-pack/README.md) (one download), unzip it into `model-pack/` and run `model-pack/install.ps1` (or `.sh`): it copies them into `models/` and checks the hashes |
+| Model files (8 × `.pth`, ~560 MB) | Not in git. Get the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing) (one download), unzip it into `model-pack/` and run `model-pack/install.ps1` (or `.sh`): it copies them into `models/` and checks the hashes |
 | Face model (InsightFace `buffalo_l`, ~280 MB) | Included in the model pack (installed to `storage/insightface/`, which Docker mounts). Without it, it downloads on the first check and stays there |
 | Settings | Nothing to do for Docker: every setting has a default in `docker-compose.yml`. Overrides go in an optional `.env` (section 3) |
 | Old data | Not needed: this machine only has test data |

@@ -54,7 +54,7 @@ services:
       MIN_ACTIVATE_SAMPLES: ${MIN_ACTIVATE_SAMPLES:-20}
       DUPLICATE_MAX_DISTANCE: ${DUPLICATE_MAX_DISTANCE:-6}
       FACE_ENABLED: ${FACE_ENABLED:-true}
-      # InsightFace models: ./storage/insightface on the host (filled by model-pack/install; downloaded on first use if empty)
+      # InsightFace models: ./storage/insightface on the host (filled by the model pack install; downloaded on first use if empty)
       FACE_MODELS_DIR: /data/insightface
       # Background checks (mode=async) and signed result callbacks
       CHECK_WORKERS: ${CHECK_WORKERS:-2}

@@ -54,7 +54,7 @@ if (Test-Path model-pack\docuguard) {
 } elseif ($pth -ge 8) {
     Write-Host "Models already in models\ ($pth files)."
 } else {
-    Fail "No model files found. Download the model pack (link in model-pack\README.md), unzip it into this folder so model-pack\docuguard exists, then run this again."
+    Fail "No model files found. Download the model pack (https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing), unzip it into this folder so model-pack\docuguard exists, then run this again."
 }
 
 # 3. Settings

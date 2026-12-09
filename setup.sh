@@ -47,7 +47,7 @@ if [ -d model-pack/docuguard ]; then
 elif [ "$pth" -ge 8 ]; then
   echo "Models already in models/ ($pth files)."
 else
-  fail "No model files found. Download the model pack (link in model-pack/README.md), unzip it into this folder so model-pack/docuguard exists, then run this again."
+  fail "No model files found. Download the model pack (https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing), unzip it into this folder so model-pack/docuguard exists, then run this again."
 fi
 
 step "3/4 Settings (.env)"
