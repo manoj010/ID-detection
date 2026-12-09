@@ -224,3 +224,12 @@ tests/                         pytest suite
 - Bikram Sambat to A.D. conversion.
 - Comparing document fields with what the customer typed in LianInbox KYC.
 - LianInbox integration: call `POST /v1/checks` from the KYC flow and send staff decisions to `/review`.
+
+## Choosing the document type automatically
+
+When the sender does not say what the document is ("Detect automatically"), the type is settled in two steps:
+
+1. **Before the checks.** DocShield is asked one short question (about 6 seconds): which document and which side, with a confidence and the words it used. An answer of 70% or more is used for everything that follows: the guidance given to DocShield, the forgery models, the field rules and the front/back pairing. A photo answer (`selfie`, `passport_photo`) switches on the photo-only check.
+2. **After the checks.** The text read from the card is compared with the type that was used: two machine-readable passport lines on a "citizenship" card, or a card that says "National ID, back" sent as a front, is a conflict.
+
+A shaky answer (under 70%) is not used: the type stays unknown and the check is flagged `doc_type_uncertain` so staff choose it. A conflict between the text and the type is flagged `doc_type_uncertain` (detected) or `doc_type_mismatch` (chosen by the sender). Nothing is blocked. The result shows the type, how it was decided and how sure DocShield was; the type chosen at review is still saved as the training label. If DocShield is off or unreachable, the check carries on without a type as before.

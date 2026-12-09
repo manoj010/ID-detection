@@ -44,6 +44,15 @@ class FakeDocShield:
         return {"configured": True, "working": True, "probe": {"ok": True, "error": None, "at": None, "latency_ms": 1},
                 "last_ok_at": None, "last_error": None, "last_error_at": None}
 
+    classification = None  # what classify() answers; None = no answer (the type stays as sent)
+    classify_calls = 0
+
+    def classify(self, content, mime, img):
+        self.classify_calls += 1
+        if isinstance(self.classification, Exception):
+            raise self.classification
+        return self.classification
+
     def analyze(self, content, mime, img, doc_type=None, instructions=None):
         self.doc_type = doc_type
         self.instructions = instructions

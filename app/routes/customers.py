@@ -51,7 +51,7 @@ def get_customer(ref: str, profile: Optional[str] = None, db: Session = Depends(
 
     docs, embs = [], []
     for c in checks:
-        doc_type = c.review_doc_type or c.doc_type_hint
+        doc_type = c.doc_type
         fields = rules.usable(((c.docshield or {}).get("fields")) or {}, doc_type)
         docs.append({
             "check_id": c.id,

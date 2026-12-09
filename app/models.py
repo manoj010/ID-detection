@@ -26,7 +26,7 @@ class Check(Base):
     profile_id: Mapped[str | None] = mapped_column(String(32), index=True)
     profile_slug: Mapped[str | None] = mapped_column(String(64))
     source: Mapped[str] = mapped_column(String(16), default="api")
-    doc_type_hint: Mapped[str | None] = mapped_column(String(64))
+    doc_type_hint: Mapped[str | None] = mapped_column(String(64))  # what the sender said (None: detect it)
 
     image_path: Mapped[str] = mapped_column(String(512))
     image_sha256: Mapped[str] = mapped_column(String(64), index=True)
@@ -69,6 +69,11 @@ class Check(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    @property
+    def doc_type(self) -> str | None:
+        """The type this document was judged as: staff's label, else what the sender said, else what DocShield detected."""
+        return self.review_doc_type or self.doc_type_hint or ((self.rules or {}).get("doc_type") or {}).get("type")
 
 
 class TrainingSample(Base):

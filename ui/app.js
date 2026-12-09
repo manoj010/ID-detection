@@ -10,6 +10,7 @@ const REASONS = {
   docshield_unavailable: 'text/content check unavailable', docuguard_unavailable: 'image forgery check unavailable',
   low_confidence_docshield: 'text/content check not sure enough', low_confidence_docuguard: 'image forgery check not sure enough',
   low_confidence_face: 'photo check not sure enough', ocr_mismatch: 'the two text readers disagree', ocr_unavailable: 'text reader unavailable', duplicate_image: 'same image sent before',
+  doc_type_uncertain: 'document type unclear', doc_type_mismatch: 'text does not match the chosen type',
 }
 const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
@@ -90,11 +91,20 @@ async function pollHealth() {
 setInterval(pollHealth, 30000)
 
 // ── Result rendering (shared by Check and Review) ──────────────────────
+// What type this was judged as, and how it was decided
+function typeLabel(c) {
+  const d = c.rules?.doc_type
+  if (c.doc_type_hint) return esc(c.doc_type_hint)
+  if (d?.source === 'detected' && d.type) return `<b>${esc(d.type)}</b> <span title="${esc(d.evidence || '')}">(detected, ${d.confidence}% sure)</span>`
+  if (d?.guess) return `type unclear (best guess ${esc(d.guess)}, ${d.confidence}% sure)`
+  return 'type unknown'
+}
+
 function fmtTimings(c) {
   const t = c.timings
   const sec = (ms) => `${(ms / 1000).toFixed(1)} s`
   if (!t) return c.duration_ms != null ? sec(c.duration_ms) : ''
-  const names = { docshield: 'Text check', ocr: 'Text reader', docuguard: 'Image check', face: 'Photo check' }
+  const names = { type: 'Type', docshield: 'Text check', ocr: 'Text reader', docuguard: 'Image check', face: 'Photo check' }
   const parts = Object.keys(names).filter((k) => t[k] != null).map((k) => `${names[k]} ${sec(t[k])}`)
   return `${sec(t.total ?? c.duration_ms)} total (${parts.join(' · ')})`
 }
@@ -116,7 +126,7 @@ async function renderCheck(c) {
         <span class="badge b-${c.verdict}">${LABELS[c.verdict] || c.verdict}</span>
         ${c.flagged ? '<strong> · flagged for review</strong>' : ''}
         <div class="muted">${esc(c.flag_reasons.map(reasonLabel).join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
-        <div class="muted">${esc(c.doc_type_hint || 'type auto-detected')} · ${fmtTimings(c)} · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
+        <div class="muted">${typeLabel(c)} · ${fmtTimings(c)} · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
       </div>
       <div class="engine">
         <h3>1 · Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
@@ -226,7 +236,7 @@ function renderRules(rules, fields) {
   if (!rules) return ''
   const dup = rules.duplicates || { matches: [] }
   const mrz = rules.fields?.mrz
-  const issues = [...(rules.fields?.issues || []), ...(rules.confidence?.issues || [])]
+  const issues = [...(rules.fields?.issues || []), ...(rules.confidence?.issues || []), ...(rules.doc_type?.issues || [])]
   const dupHtml = dup.matches.length
     ? `<ul>${dup.matches.map((m) => `<li>${m.exact ? 'Same file' : `Near-identical (distance ${m.distance})`} as check
         <code>${esc(m.check_id.slice(0, 8))}</code> ${m.external_ref ? 'ref ' + esc(m.external_ref) : 'no ref'}
@@ -258,7 +268,7 @@ function renderRules(rules, fields) {
 function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = {}) {
   const r = c.review || {}
   const reviewed = r.status === 'reviewed'
-  const docType = r.doc_type || c.doc_type_hint || c.docuguard?.judged_as || ''
+  const docType = r.doc_type || c.doc_type || c.rules?.doc_type?.guess || c.docuguard?.judged_as || ''
   const opts = [...new Set([...DOC_TYPES, docType].filter(Boolean))]
     .map((d) => `<option value="${esc(d)}" ${d === docType ? 'selected' : ''}>${esc(d)}</option>`).join('')
   const fraudDefault = reviewed ? (r.fraud_type || '') : (c.docuguard?.fraud_type?.predicted || '')
@@ -328,7 +338,7 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
 }
 
 // ── Check tab ───────────────────────────────────────────────────────────
-const docTypeOptions = () => '<option value="">Detect automatically</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
+const docTypeOptions = () => '<option value="">Detect automatically (DocShield reads it)</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
 // The browser's file box forgets the old choice each time, so keep our own list: every pick adds to it.
 let picked = []
 function renderPicked() {
@@ -492,7 +502,7 @@ async function loadReview() {
     $('#review-list').innerHTML = items.length ? items.map((c) => `
       <li data-id="${c.id}">
         <div><span class="badge b-${c.verdict}">${LABELS[c.verdict]}</span> <span class="badge b-${c.review.status}">${c.review.status}${c.review.label ? ': ' + c.review.label : ''}</span></div>
-        <div>${esc(c.doc_type_hint || 'auto')} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
+        <div>${esc(c.doc_type || 'type unknown')}${c.doc_type_hint ? '' : ' (auto)'} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${when(c.created_at)}</div>
       </li>`).join('') + `<li class="muted">${total} total</li>` : '<li class="muted">Nothing here.</li>'
     $$('#review-list li[data-id]').forEach((li) => li.addEventListener('click', () => openReview(li.dataset.id)))

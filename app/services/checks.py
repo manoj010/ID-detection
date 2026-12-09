@@ -16,7 +16,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Profile, Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import confidence, duplicates, faces, identity, instructions, ocr_compare, profiles, qr
+from app.services import confidence, doctype, duplicates, faces, identity, instructions, ocr_compare, profiles, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake" and "docuguard" not in unsure:
         reasons.append("docuguard_fake")
-    issues = [i for key in ("fields", "face", "qr", "identity", "confidence", "ocr") for i in (rules.get(key) or {}).get("issues", [])]
+    issues = [i for key in ("fields", "face", "qr", "identity", "confidence", "ocr", "doc_type") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -147,6 +147,28 @@ def create_check(db: Session, *, content: bytes, doc_type: str | None, external_
     return check
 
 
+def doc_type_result(used, source, type_info, docuguard, fields, photo_only) -> dict:
+    """How the type was settled, and any conflict between it and the text on the card."""
+    out = {"type": used, "source": source, "issues": []}
+    if type_info:
+        out["confidence"] = type_info.get("confidence")
+        out["evidence"] = type_info.get("evidence")
+        if type_info.get("error"):
+            out["error"] = type_info["error"]
+        if type_info.get("source") == "detected" and not type_info.get("adopted"):
+            out["guess"] = type_info.get("guess")
+            if type_info.get("guess") != "other":  # a clear "something else" needs no alarm; a shaky guess does
+                out["issues"].append({"code": "doc_type_uncertain", "severity": "warn",
+                                      "detail": f"DocShield could not tell the type (best guess {type_info.get('guess')}, "
+                                                 f"{type_info.get('confidence')}% sure). Choose the type when you review it."})
+    if not photo_only:
+        out["issues"] += doctype.crosscheck(used, source, fields)
+    guess = ((docuguard or {}).get("doc_type") or {}).get("predicted")
+    if guess:
+        out["docuguard_guess"] = guess
+    return out
+
+
 def process_check(db: Session, check: Check) -> Check:
     """Run every engine and rule on a stored check and record the verdict."""
     started = time.monotonic()
@@ -159,6 +181,15 @@ def process_check(db: Session, check: Check) -> Check:
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
     timings: dict[str, int] = {}
+    # No type given: DocShield names it first (a short question), so every later step knows what it is judging
+    type_info = None
+    if not hint and settings.docshield_enabled and getattr(engines.docshield, "configured", False):
+        t0 = time.monotonic()
+        type_info = doctype.detect(lambda: engines.docshield.classify(content, check.image_mime, image))
+        timings["type"] = int((time.monotonic() - t0) * 1000)
+        if type_info and type_info.get("adopted"):
+            hint = type_info["type"]
+    source = "given" if check.doc_type_hint else (type_info or {}).get("source", "unknown")
     photo_only = hint in faces.PHOTO_ONLY_TYPES  # a selfie or passport-size photo: only the face is checked
     prompt_rules = instructions.prompt_instructions(db, hint)
     field_tests = instructions.active_rules(db, hint, "field", eff.rules)
@@ -240,6 +271,7 @@ def process_check(db: Session, check: Check) -> Check:
         "face": face,
         "qr": None if photo_only else qr.read(image, hint, fields),
         "photo_only": photo_only,
+        "doc_type": doc_type_result(hint, source, type_info, docuguard, fields, photo_only),
         "profile": {"slug": check.profile_slug, "changed": sorted((eff.profile.overrides or {}) if eff.profile and not eff.profile.is_default else {})},
         "ocr": ocr_result and {k: v for k, v in ocr_result.items() if k != "merged"},
     }
@@ -321,6 +353,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
         "profile": check.profile_slug,
         "source": check.source,
         "doc_type_hint": check.doc_type_hint,
+        "doc_type": check.doc_type_hint or ((check.rules or {}).get("doc_type") or {}).get("type"),
         "verdict": check.verdict,
         "flagged": check.flagged,
         "flag_reasons": check.flag_reasons or [],

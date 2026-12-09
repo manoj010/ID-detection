@@ -56,7 +56,7 @@ def card_pair(fields: dict, doc_type: str | None, qr: dict | None, earlier: list
     Citizenship certificates print the citizenship number on both sides. A National ID prints it
     (CC NUMBER) only on the back; the front's NIN can be looked for in the back's QR code."""
     side = other_side(doc_type)
-    pair = next((e for e in earlier if (e.review_doc_type or e.doc_type_hint) == side), None) if side else None
+    pair = next((e for e in earlier if e.doc_type == side), None) if side else None
     if pair is None:
         return None
     p_fields = rules.usable(_fields(pair), side)
@@ -98,7 +98,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
     ).all() if ref else []
 
     for e in earlier:
-        e_type = e.review_doc_type or e.doc_type_hint
+        e_type = e.doc_type
         e_fields = _fields(e)
         per_field, issues = rules.compare_fields(fields, doc_type, e_fields, e_type) if fields and e_fields else ({}, [])
         clash = any(i["severity"] == "fail" for i in issues)

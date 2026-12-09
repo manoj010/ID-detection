@@ -55,6 +55,37 @@ DOC_GUIDANCE = {
     ),
 }
 
+CLASSIFY_TYPES = [
+    "citizenship_front", "citizenship_back", "national_id_front", "national_id_back", "passport",
+    "drivers_license_front", "drivers_license_back", "selfie", "passport_photo", "other",
+]
+CLASSIFY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "doc_type": {"type": "string", "enum": CLASSIFY_TYPES},
+        "confidence": {"type": "number"},
+        "evidence": {"type": "string"},
+    },
+    "required": ["doc_type", "confidence", "evidence"],
+    "additionalProperties": False,
+}
+CLASSIFY_PROMPT = (
+    "What does this image show? Pick exactly one doc_type:\n"
+    "- citizenship_front / citizenship_back: a Nepali citizenship certificate (नागरिकताको प्रमाणपत्र), a paper "
+    "or card issued by a District Administration Office. Front = the side with the holder's name, birth place "
+    "and numbers; back = the reverse side.\n"
+    "- national_id_front / national_id_back: a Nepal National Identity Card (राष्ट्रिय परिचयपत्र), a plastic card. "
+    "Front = holder photo, National Identity Number, name, date of birth; back = address, QR code, card access number.\n"
+    "- passport: the data page of a passport, with the machine-readable lines at the bottom.\n"
+    "- drivers_license_front / drivers_license_back: a driving licence card.\n"
+    "- selfie: a person photographing their own face, no document in view.\n"
+    "- passport_photo: a plain head-and-shoulders portrait of one person on a plain background, no document in view.\n"
+    "- other: anything else, or not clear enough to tell.\n"
+    "Read the printed words on the document to decide. confidence is a whole number from 0 to 100 (for example 90): how sure you are of this exact "
+    "choice, including the side. evidence: one short sentence naming the words or features you used. "
+    "Return JSON with doc_type, confidence and evidence."
+)
+
 FIELD_KEYS = [
     "document_kind", "full_name_en", "full_name_np", "date_of_birth_ad", "date_of_birth_bs",
     "document_number", "issue_date_ad", "issue_date_bs", "expiry_date_ad", "issuing_authority",
@@ -356,6 +387,79 @@ class DocShieldClient:
         return {"configured": self.configured, "working": probe["ok"], "probe": probe,
                 "last_ok_at": self.last_ok_at, "last_error": self.last_error, "last_error_at": self.last_error_at}
 
+    def _chat(self, body: dict) -> str:
+        """One chat request; the text of the answer, or a DocShieldError that says what is wrong."""
+        try:
+            with self._client(self.s.docshield_timeout) as c:
+                res = c.post("/v1/chat/completions", json=body)
+        except httpx.HTTPError as exc:
+            raise DocShieldError(f"Could not reach the DocShield server: {exc}") from exc
+        if res.status_code >= 400:
+            if "html" in res.headers.get("content-type", ""):
+                raise DocShieldError(
+                    f"DocShield server is offline (HTTP {res.status_code} with a web page; "
+                    "check that LM Studio and the tunnel are running)."
+                )
+            if res.status_code in (401, 403):
+                raise DocShieldError(
+                    f"DocShield server refused the request (HTTP {res.status_code}): it needs an API key. "
+                    "Set DOCSHIELD_API_KEY to the LM Studio API token (or turn off authentication in "
+                    f"LM Studio's server settings). Server said: {res.text[:200]}"
+                )
+            raise DocShieldError(f"DocShield server returned {res.status_code}: {res.text[:300]}")
+        try:
+            raw = res.json()["choices"][0]["message"]["content"] or ""
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise DocShieldError(f"DocShield returned an unexpected response: {res.text[:200]}") from exc
+        if not raw:
+            raise DocShieldError("DocShield returned an empty answer.")
+        return raw
+
+    def classify(self, content: bytes, mime: str, img: Image.Image) -> dict:
+        """Which document is this, and which side? A short question, so it is much quicker than a full check."""
+        try:
+            result = self._classify(content, mime, img)
+        except Exception as exc:
+            self.last_error, self.last_error_at = str(exc)[:300], _now()
+            raise
+        self.last_ok_at = _now()
+        return result
+
+    def _classify(self, content: bytes, mime: str, img: Image.Image) -> dict:
+        if not self.configured:
+            raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
+        data_url, _, _ = prepare_image(content, mime, img)
+        body = {
+            "model": self.s.docshield_model,
+            "temperature": 0,
+            "max_tokens": 250,
+            "messages": [
+                {"role": "system", "content": "You identify what kind of document or photo an image shows. Respond in English only."},
+                {"role": "user", "content": [
+                    {"type": "text", "text": CLASSIFY_PROMPT},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ]},
+            ],
+        }
+        if self.s.docshield_structured:
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "document_type", "strict": True, "schema": CLASSIFY_SCHEMA}}
+        raw = self._chat(body)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            m = re.search(r"\{.*\}", raw, re.S)
+            data = json.loads(m.group(0)) if m else {}
+        kind = str(data.get("doc_type") or "").strip().lower()
+        try:
+            conf = float(data.get("confidence") or 0)
+            if 0 < conf <= 1:  # some models answer 0-1 although 0-100 was asked
+                conf *= 100
+            conf = max(0.0, min(100.0, conf))
+        except (TypeError, ValueError):
+            conf = 0.0
+        return {"doc_type": kind or "other", "confidence": conf, "evidence": str(data.get("evidence") or "")[:300]}
+
     def analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None,
                 instructions: list[dict] | None = None) -> dict:
         try:
@@ -387,30 +491,7 @@ class DocShieldClient:
                 "type": "json_schema",
                 "json_schema": {"name": "image_authenticity", "strict": True, "schema": SCHEMA},
             }
-        try:
-            with self._client(self.s.docshield_timeout) as c:
-                res = c.post("/v1/chat/completions", json=body)
-        except httpx.HTTPError as exc:
-            raise DocShieldError(f"Could not reach the DocShield server: {exc}") from exc
-        if res.status_code >= 400:
-            if "html" in res.headers.get("content-type", ""):
-                raise DocShieldError(
-                    f"DocShield server is offline (HTTP {res.status_code} with a web page; "
-                    "check that LM Studio and the tunnel are running)."
-                )
-            if res.status_code in (401, 403):
-                raise DocShieldError(
-                    f"DocShield server refused the request (HTTP {res.status_code}): it needs an API key. "
-                    "Set DOCSHIELD_API_KEY to the LM Studio API token (or turn off authentication in "
-                    f"LM Studio's server settings). Server said: {res.text[:200]}"
-                )
-            raise DocShieldError(f"DocShield server returned {res.status_code}: {res.text[:300]}")
-        try:
-            raw = res.json()["choices"][0]["message"]["content"] or ""
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise DocShieldError(f"DocShield returned an unexpected response: {res.text[:200]}") from exc
-        if not raw:
-            raise DocShieldError("DocShield returned an empty answer.")
+        raw = self._chat(body)
         try:
             result = normalize(json.loads(raw))
         except (ValueError, AttributeError):
