@@ -71,8 +71,10 @@
         <p class="muted">If an engine says real but is less sure than this percentage, the check is not called likely real: it goes to staff review.</p>
         <div id="confidence-list"></div>
       </div>
+      <div class="row-form"><button type="button" id="rule-new">+ Add a rule</button></div>
       <div id="rules-list"></div>
-      <form id="rule-form" class="card">
+      <dialog id="rule-dialog">
+      <form id="rule-form">
         <h2 id="rule-form-title">Add a rule</h2>
         <div class="row-form">
           <label>Type <select name="kind"><option value="prompt">Text-based instruction (for the AI reader)</option><option value="field">Field test (in code)</option></select></label>
@@ -91,10 +93,11 @@
         <p class="muted" id="rule-op-help"></p>
         <div class="row-form">
           <button type="submit" id="rule-save">Add rule</button>
-          <button type="button" class="secondary" id="rule-cancel" hidden>Cancel edit</button>
+          <button type="button" class="secondary" id="rule-cancel">Cancel</button>
           <span id="rule-msg" class="muted"></span>
         </div>
       </form>
+      </dialog>
       <div class="grid2">
         <div class="card">
           <h2>Try the field tests</h2>

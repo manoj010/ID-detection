@@ -485,9 +485,13 @@ function resetRuleForm() {
   form().kind.disabled = false
   $('#rule-form-title').textContent = 'Add a rule'
   $('#rule-save').textContent = 'Add rule'
-  $('#rule-cancel').hidden = true
+  $('#rule-msg').textContent = ''
   syncRuleForm()
 }
+
+// The form is a popup: open it to add or edit, close it when done
+const dialog = () => $('#rule-dialog')
+function newRule() { resetRuleForm(); dialog().showModal() }
 
 function editRule(r) {
   EDITING = r
@@ -497,9 +501,9 @@ function editRule(r) {
   f.field.value = r.field || ''; f.op.value = r.op || 'required'; f.pattern.value = r.pattern || ''; f.severity.value = r.severity
   $('#rule-form-title').textContent = `Edit: ${r.name}`
   $('#rule-save').textContent = 'Save changes'
-  $('#rule-cancel').hidden = false
+  $('#rule-msg').textContent = ''
   syncRuleForm()
-  f.scrollIntoView({ behavior: 'smooth' })
+  dialog().showModal()
 }
 
 async function loadConfidence() {
@@ -539,7 +543,8 @@ async function loadRules() {
       <td>${esc(r.doc_type || 'all')}</td>
       <td>${r.kind === 'prompt' ? esc(r.text)
         : `<code>${esc(r.field)}</code> · ${esc(r.op)}${r.pattern ? ` <code>${esc(r.pattern)}</code>` : ''}<br><span class="muted">${esc(r.text)}</span>`}</td>
-      <td>${r.kind === 'field' ? sevBadge(r.severity) : ''}</td>
+      <td>${r.kind === 'field' ? sevBadge(r.severity)
+        : '<span class="badge b-fake" title="The AI reader is told to answer fake and name the rule">marks as fake</span>'}</td>
       <td><button class="secondary" data-edit="${r.id}">Edit</button>${r.builtin ? '' : ` <button class="danger" data-del="${r.id}">Delete</button>`}</td></tr>`
     const table = (title, kind) => {
       const rows = items.filter((r) => r.kind === kind)
@@ -563,7 +568,11 @@ async function loadRules() {
 
 form().kind.addEventListener('change', syncRuleForm)
 form().op.addEventListener('change', syncRuleForm)
-$('#rule-cancel').addEventListener('click', resetRuleForm)
+$('#rule-new').addEventListener('click', newRule)
+$('#rule-cancel').addEventListener('click', () => dialog().close())
+dialog().addEventListener('close', resetRuleForm)
+// a click on the dimmed backdrop closes it too
+dialog().addEventListener('click', (e) => { if (e.target === dialog()) dialog().close() })
 form().addEventListener('submit', async (e) => {
   e.preventDefault()
   const f = form()
@@ -573,8 +582,7 @@ form().addEventListener('submit', async (e) => {
   try {
     if (EDITING) await api(`/v1/rules/${EDITING.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     else await postJson('/v1/rules', { ...body, kind: f.kind.value, created_by: $('#reviewer-name').value || null })
-    msg.textContent = 'Saved.'
-    resetRuleForm()
+    dialog().close()
     loadRules()
   } catch (err) { msg.textContent = err.message }
 })
