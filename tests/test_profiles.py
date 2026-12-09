@@ -213,3 +213,11 @@ def test_older_checks_move_to_the_default_profile(client, engines):
         db.refresh(check)
         default = db.query(Profile).filter_by(is_default=True).one()
         assert check.profile_id == default.id and check.profile_slug == "default"
+
+
+def test_saving_without_the_secret_keeps_it_and_empty_removes_it(client, engines):
+    make(client, "hook", overrides={"callback_secret": "s3cret"})
+    saved = client.put("/v1/profiles/hook", headers=CLIENT, json={"overrides": {"confidence": {"docshield": 90}}}).json()
+    assert saved["callback_secret_set"] is True
+    cleared = client.put("/v1/profiles/hook", headers=CLIENT, json={"overrides": {"callback_secret": ""}}).json()
+    assert cleared["callback_secret_set"] is False

@@ -14,6 +14,7 @@
       <button data-tab="review">Review</button>
       <button data-tab="customers">Customers</button>
       <button data-tab="rules">Rules</button>
+      <button data-tab="profiles">Profiles</button>
       <button data-tab="training">Training</button>
       <button data-tab="models">Models</button>
       <button data-tab="settings">Settings</button>
@@ -28,6 +29,7 @@
         <div class="row-form">
           <label>Images <input type="file" id="check-files" accept="image/jpeg,image/png,image/webp" multiple required /></label>
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
+          <label id="check-profile-label" hidden>Profile <select id="check-profile"></select></label>
           <button type="submit">Run check</button>
         </div>
         <p class="muted">Choose one image, or several of the same person (for example a citizenship and a selfie or
@@ -46,6 +48,7 @@
           <option value="reviewed">Reviewed</option>
           <option value="all">All</option>
         </select></label>
+        <label id="review-profile-label" hidden>Profile <select id="review-profile"></select></label>
         <label>Reviewer name <input id="reviewer-name" placeholder="shown on the decision" /></label>
         <button id="review-refresh" type="button">Refresh</button>
       </div>
@@ -116,6 +119,24 @@
           <div class="row-form"><label>Document <select id="preview-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="preview-run" class="secondary">Show</button></div>
           <pre id="preview-out" class="qr-text"></pre>
         </div>
+      </div>
+    </section>
+
+    <!-- PROFILES: one set of settings per use case (kyc, insurance...) -->
+    <section id="tab-profiles" class="tab">
+      <p class="muted">A profile is a use case, for example <b>kyc</b> or <b>insurance</b>. It has its own API keys (the key decides the profile)
+        and can change the confidence bars, face match limits, rule values (such as the minimum age), accepted document types and
+        more. Anything it does not change follows the defaults in the Rules and Settings tabs. Customers are kept apart per profile.</p>
+      <form id="profile-new" class="card row-form">
+        <label>Name <input name="name" required placeholder="KYC" /></label>
+        <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
+        <label>Start from <select name="preset" id="profile-preset"><option value="">Nothing (the defaults)</option></select></label>
+        <button type="submit">Create profile</button>
+        <span id="profile-new-msg" class="muted"></span>
+      </form>
+      <div class="split">
+        <ul id="profile-list" class="list"></ul>
+        <div id="profile-detail"><p class="muted">Pick a profile on the left.</p></div>
       </div>
     </section>
 

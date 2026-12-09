@@ -2,7 +2,7 @@
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
+const barText = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '')
 // Flag reasons use engine names in the API; show them in plain words
 const REASONS = {
@@ -14,6 +14,7 @@ const REASONS = {
 const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
 let DOC_TYPES = []
+let PROFILES = []
 
 // ── API ─────────────────────────────────────────────────────────────────
 // The key is asked for only when the server has API_KEY set (see /health auth_required).
@@ -32,6 +33,7 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail || res.statusText))
   return data
 }
+const putJson = (path, body) => api(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 // <img> cannot send headers, so with a key the image is fetched and shown as a blob
@@ -42,7 +44,7 @@ async function imgUrl(path) {
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, training: loadTraining, models: loadModels, settings: loadSettings }
+const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, profiles: loadProfiles, training: loadTraining, models: loadModels, settings: loadSettings }
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
@@ -315,6 +317,7 @@ async function runBatch(form, files, types) {
   files.forEach((f) => fd.append('images', f))
   types.forEach((t) => fd.append('doc_types', t))
   fd.append('external_ref', new FormData(form).get('external_ref') || '')
+  fd.append('profile', $('#check-profile').value || '')
   fd.append('source', 'ui')
   const sent = await api('/v1/checks/batch', { method: 'POST', body: fd })
   let checks = sent.checks
@@ -322,7 +325,7 @@ async function runBatch(form, files, types) {
     await new Promise((r) => setTimeout(r, 2000))
     checks = await Promise.all(checks.map((c) => api(`/v1/checks/${c.id}`)))
   }
-  const who = await api(`/v1/customers/${encodeURIComponent(sent.external_ref)}`)
+  const who = await api(`/v1/customers/${encodeURIComponent(sent.external_ref)}?profile=${encodeURIComponent(sent.checks[0].profile || '')}`)
   const cards = await Promise.all(checks.map(async (c) => `<div class="card">${await renderCheck(c)}</div>`))
   return `${await renderMatch(who)}${cards.join('')}`
 }
@@ -351,6 +354,7 @@ $('#check-form').addEventListener('submit', async (e) => {
   fd.append('image', files[0])
   fd.append('doc_type', types[0] || '')
   fd.append('external_ref', new FormData(e.target).get('external_ref') || '')
+  fd.append('profile', $('#check-profile').value || '')
   fd.append('source', 'ui')
   const btn = $('button', e.target)
   btn.disabled = true
@@ -385,6 +389,7 @@ $('#check-form').addEventListener('submit', async (e) => {
 $('#reviewer-name').value = localStorage.getItem('id-verify-reviewer') || ''
 $('#reviewer-name').addEventListener('change', (e) => localStorage.setItem('id-verify-reviewer', e.target.value))
 $('#review-filter').addEventListener('change', loadReview)
+$('#review-profile').addEventListener('change', loadReview)
 $('#review-refresh').addEventListener('click', loadReview)
 
 // ── Customers ───────────────────────────────────────────────────────────
@@ -393,17 +398,17 @@ async function loadCustomers() {
   try {
     const { items } = await api(`/v1/customers${q ? '?q=' + encodeURIComponent(q) : ''}`)
     $('#customer-list').innerHTML = items.length ? items.map((c) => `
-      <li data-ref="${esc(c.external_ref)}">
-        <div><b>${esc(c.external_ref)}</b></div>
+      <li data-ref="${esc(c.external_ref)}" data-profile="${esc(c.profile || '')}">
+        <div><b>${esc(c.external_ref)}</b>${PROFILES.length > 1 && c.profile ? ` <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${c.documents} document${c.documents === 1 ? '' : 's'}${c.flagged ? ` · <span class="err">${c.flagged} flagged</span>` : ''} · ${when(c.last_at)}</div>
       </li>`).join('') : '<li class="muted">No customers yet. Send checks with an external ref.</li>'
-    $$('#customer-list li[data-ref]').forEach((li) => li.addEventListener('click', () => openCustomer(li.dataset.ref)))
+    $$('#customer-list li[data-ref]').forEach((li) => li.addEventListener('click', () => openCustomer(li.dataset.ref, li.dataset.profile)))
   } catch (err) { $('#customer-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
 }
 
-async function openCustomer(ref) {
-  $$('#customer-list li').forEach((li) => li.classList.toggle('sel', li.dataset.ref === ref))
-  const v = await api(`/v1/customers/${encodeURIComponent(ref)}`)
+async function openCustomer(ref, profile = '') {
+  $$('#customer-list li').forEach((li) => li.classList.toggle('sel', li.dataset.ref === ref && li.dataset.profile === profile))
+  const v = await api(`/v1/customers/${encodeURIComponent(ref)}?profile=${encodeURIComponent(profile)}`)
   const docs = v.documents
   const faces = await Promise.all(docs.map((d) => (d.face_url ? imgUrl(d.face_url) : '')))
   const keys = Object.keys(FIELD_LABELS).filter((k) => docs.some((d) => d.fields[k]))
@@ -429,13 +434,15 @@ $('#customer-refresh').addEventListener('click', loadCustomers)
 
 async function loadReview() {
   const f = $('#review-filter').value
-  const q = f === 'pending' ? '?review_status=pending' : f === 'flagged' ? '?flagged=true' : f === 'reviewed' ? '?review_status=reviewed' : ''
+  let q = f === 'pending' ? '?review_status=pending' : f === 'flagged' ? '?flagged=true' : f === 'reviewed' ? '?review_status=reviewed' : ''
+  const prof = $('#review-profile').value
+  if (prof) q += `${q ? '&' : '?'}profile=${encodeURIComponent(prof)}`
   try {
     const { items, total } = await api(`/v1/checks${q}${q ? '&' : '?'}limit=100`)
     $('#review-list').innerHTML = items.length ? items.map((c) => `
       <li data-id="${c.id}">
         <div><span class="badge b-${c.verdict}">${LABELS[c.verdict]}</span> <span class="badge b-${c.review.status}">${c.review.status}${c.review.label ? ': ' + c.review.label : ''}</span></div>
-        <div>${esc(c.doc_type_hint || 'auto')} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}</div>
+        <div>${esc(c.doc_type_hint || 'auto')} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${when(c.created_at)}</div>
       </li>`).join('') + `<li class="muted">${total} total</li>` : '<li class="muted">Nothing here.</li>'
     $$('#review-list li[data-id]').forEach((li) => li.addEventListener('click', () => openReview(li.dataset.id)))
@@ -807,3 +814,167 @@ $('#settings-form').addEventListener('submit', async (e) => {
 })
 
 loadHealth()
+
+// ── Profiles ────────────────────────────────────────────────────────────
+
+async function fetchProfiles() {
+  try { PROFILES = (await api('/v1/profiles')).items } catch { PROFILES = [] }
+  const multi = PROFILES.length > 1
+  const opts = PROFILES.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('')
+  $('#check-profile').innerHTML = opts
+  $('#check-profile-label').hidden = !multi
+  $('#review-profile').innerHTML = `<option value="">All profiles</option>${opts}`
+  $('#review-profile-label').hidden = !multi
+  return PROFILES
+}
+fetchProfiles()
+
+async function loadProfiles() {
+  await fetchProfiles()
+  try {
+    const presets = await api('/v1/profiles/presets')
+    $('#profile-preset').innerHTML = '<option value="">Nothing (the defaults)</option>' +
+      Object.entries(presets).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')
+  } catch { /* the list still works */ }
+  $('#profile-list').innerHTML = PROFILES.map((p) => `
+    <li data-slug="${esc(p.slug)}"><div><b>${esc(p.name)}</b> <span class="muted">${esc(p.slug)}</span>${p.is_default ? ' <span class="badge b-real">defaults</span>' : ''}</div>
+      <div class="muted">${p.keys} key${p.keys === 1 ? '' : 's'} · ${p.checks} check${p.checks === 1 ? '' : 's'}${p.changed.length ? ' · changes: ' + esc(p.changed.join(', ')) : ''}</div></li>`).join('')
+  $$('#profile-list li').forEach((li) => li.addEventListener('click', () => openProfile(li.dataset.slug)))
+}
+
+$('#profile-new').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const f = new FormData(e.target)
+  const msg = $('#profile-new-msg')
+  try {
+    const made = await postJson('/v1/profiles', { name: f.get('name'), slug: f.get('slug') || null, preset: f.get('preset') || null })
+    e.target.reset()
+    msg.textContent = ''
+    await loadProfiles()
+    openProfile(made.slug)
+  } catch (err) { msg.className = 'err'; msg.textContent = err.message }
+})
+
+const barPct = (v) => (v == null ? 'no bar' : `${v}%`)
+function confRow(module, c) {
+  const mode = c.off ? 'off' : c.overridden ? 'own' : 'default'
+  const sel = (v, t) => `<option value="${v}" ${mode === v ? 'selected' : ''}>${t}</option>`
+  return `<div class="set-row" data-conf="${module}">
+    <div class="set-label"><label>${esc(c.label)}</label><div class="muted small">Default: ${barPct(c.default)}</div></div>
+    <div class="set-input"><select class="p-mode">${sel('default', 'Use the default')}${sel('own', 'Own bar')}${sel('off', 'No bar')}</select></div>
+    <div class="set-input"><input type="number" class="p-val" min="1" max="100" step="1" value="${c.overridden && !c.off ? c.value : (c.default ?? 80)}" ${mode === 'own' ? '' : 'disabled'} /> %</div></div>`
+}
+function faceRow(name, f) {
+  const label = { match_threshold: 'Same person at or above', match_threshold_aged: 'Same person (photos years apart)', different_threshold: 'Clearly different below',
+    large_age_gap_years: 'Years apart that count as a large gap', ghost_min_similarity: 'Ghost photo must match at least', other_customer_threshold: 'Report the same face on another customer at' }[name]
+  return `<div class="set-row" data-face="${name}">
+    <div class="set-label"><label>${label}</label><div class="muted small">Default: ${f.default}</div></div>
+    <div class="set-input"><select class="p-mode"><option value="default">Use the default</option><option value="own" ${f.overridden ? 'selected' : ''}>Own value</option></select></div>
+    <div class="set-input"><input type="number" class="p-val" min="${f.min}" max="${f.max}" step="0.01" value="${f.value}" ${f.overridden ? '' : 'disabled'} /></div></div>`
+}
+function ruleRow(r) {
+  const state = r.overridden && r.enabled !== r.default_enabled ? (r.enabled ? 'on' : 'off') : 'default'
+  const hasValue = r.default_pattern != null || r.op === 'min_age_at_issue'
+  const valueLabel = r.op === 'min_age_at_issue' ? 'min. age' : 'value'
+  return `<div class="set-row" data-rule="${esc(r.key)}" data-default-pattern="${esc(r.default_pattern ?? '')}" data-default-severity="${esc(r.default_severity)}">
+    <div class="set-label"><label>${esc(r.name)}</label><div class="muted small">${esc(r.op || '')}${r.doc_type ? ' · ' + esc(r.doc_type) : ''} · default ${r.default_enabled ? 'on' : 'off'}, ${esc(r.default_severity)}</div></div>
+    <div class="set-input"><select class="p-enabled"><option value="default" ${state === 'default' ? 'selected' : ''}>Use the default</option>
+      <option value="on" ${state === 'on' ? 'selected' : ''}>On</option><option value="off" ${state === 'off' ? 'selected' : ''}>Off</option></select></div>
+    <div class="set-input">${hasValue ? `<label class="small">${valueLabel} <input class="p-pattern" value="${esc(r.pattern ?? '')}" style="width:70px" /></label> ` : ''}
+      <select class="p-severity"><option value="">default severity</option>${['fail', 'warn', 'note'].map((s) => `<option value="${s}" ${r.overridden && r.severity === s && r.severity !== r.default_severity ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>`
+}
+
+async function openProfile(slug) {
+  $$('#profile-list li').forEach((li) => li.classList.toggle('sel', li.dataset.slug === slug))
+  const d = await api(`/v1/profiles/${encodeURIComponent(slug)}`)
+  const keys = (await api(`/v1/profiles/${encodeURIComponent(slug)}/keys`)).items
+  const keyRows = keys.length ? keys.map((k) => `<tr><td><code>${esc(k.prefix)}…</code></td><td>${esc(k.label || '')}</td>
+      <td class="muted">${when(k.created_at)}</td><td class="muted">${k.last_used_at ? when(k.last_used_at) : 'never'}</td>
+      <td><button type="button" class="danger p-revoke" data-id="${k.id}">Revoke</button></td></tr>`).join('')
+    : '<tr><td colspan="5" class="muted">No keys yet. Without a key of its own, callers use the main key and the default profile.</td></tr>'
+  const own = d.is_default ? '<p class="muted">This is the defaults themselves. Change them in the <b>Rules</b> and <b>Settings</b> tabs; every other profile follows them unless it overrides.</p>' : `
+    <div class="card set-card"><div class="set-head"><div><h2>Confidence bars</h2><p class="muted">An engine that is less sure than the bar sends the check to review.</p></div></div>
+      ${Object.entries(d.confidence).map(([m, c]) => confRow(m, c)).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Face matching</h2><p class="muted">Cosine similarity between two photos (0.35 is the usual same-person line).</p></div></div>
+      ${Object.entries(d.face).map(([n, f]) => faceRow(n, f)).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Rules</h2><p class="muted">Switch a field test on or off for this profile, or change its value (for example the minimum age).</p></div></div>
+      ${d.rules.map(ruleRow).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Documents and extras</h2></div></div>
+      <div class="set-row"><div class="set-label"><label>Accepted document types</label><div class="muted small">None ticked = every type.</div></div>
+        <div class="set-input" id="p-doctypes" style="grid-column: span 2">${d.doc_types.all.map((t) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" value="${t}" ${d.doc_types.allowed.includes(t) ? 'checked' : ''} /> ${t}</label>`).join('')}</div></div>
+      <div class="set-row"><div class="set-label"><label>Text reader (second reader)</label><div class="muted small">Default: ${d.ocr_enabled.default ? 'on' : 'off'}</div></div>
+        <div class="set-input"><select id="p-ocr"><option value="default">Use the default</option><option value="on" ${d.ocr_enabled.overridden && d.ocr_enabled.value ? 'selected' : ''}>On</option><option value="off" ${d.ocr_enabled.overridden && !d.ocr_enabled.value ? 'selected' : ''}>Off</option></select></div><div></div></div>
+      <div class="set-row"><div class="set-label"><label>Callback secret</label><div class="muted small">Signs this profile's callbacks. ${d.callback_secret_set ? 'One is set.' : 'None: the main secret is used.'} It is never shown.</div></div>
+        <div class="set-input"><input type="password" id="p-secret" autocomplete="new-password" placeholder="${d.callback_secret_set ? 'unchanged' : 'optional'}" /></div>
+        <div class="set-input">${d.callback_secret_set ? '<label class="check"><input type="checkbox" id="p-secret-clear" /> Remove it</label>' : ''}</div></div></div>
+    <div class="row-form"><button type="button" id="p-save">Save profile</button><span id="p-msg" class="muted"></span>
+      <button type="button" class="danger" id="p-delete">Delete profile</button></div>`
+  $('#profile-detail').innerHTML = `
+    <div class="card set-card"><div class="set-head"><div><h2>${esc(d.name)} <span class="muted">${esc(d.slug)}</span></h2></div></div>
+      ${d.is_default ? '' : `<div class="set-row"><div class="set-label"><label>Name</label></div><div class="set-input"><input id="p-name" value="${esc(d.name)}" /></div><div></div></div>`}
+      <h3>API keys</h3>
+      <p class="muted small">Send a key as the <code>X-API-Key</code> header: the key decides the profile, and it can only see that profile's checks and customers.</p>
+      <table><tr><th>Key</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr>${keyRows}</table>
+      <div class="row-form" style="margin-top:8px"><label>New key label <input id="p-key-label" placeholder="e.g. production" /></label><button type="button" id="p-key-new">Create key</button></div>
+      <div id="p-key-shown"></div></div>${own}`
+
+  $$('.p-revoke').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Revoke this key? Anything using it stops working.')) return
+    await api(`/v1/profiles/${slug}/keys/${b.dataset.id}`, { method: 'DELETE' })
+    openProfile(slug)
+  }))
+  $('#p-key-new').addEventListener('click', async () => {
+    const k = await postJson(`/v1/profiles/${slug}/keys`, { label: $('#p-key-label').value })
+    $('#p-key-shown').innerHTML = `<div class="card" style="border-color:#c9a227"><b>Copy this key now. It is not shown again.</b>
+      <p><code id="p-key-text">${esc(k.key)}</code> <button type="button" id="p-key-copy">Copy</button></p></div>`
+    $('#p-key-copy').addEventListener('click', () => navigator.clipboard?.writeText(k.key))
+    fetchProfiles()
+  })
+  if (d.is_default) return
+  $$('[data-conf] .p-mode, [data-face] .p-mode').forEach((s) => s.addEventListener('change', () => {
+    $('.p-val', s.closest('.set-row')).disabled = s.value !== 'own'
+  }))
+  $('#p-save').addEventListener('click', async () => {
+    const ov = {}
+    const conf = {}
+    $$('[data-conf]').forEach((row) => {
+      const mode = $('.p-mode', row).value
+      if (mode === 'own') conf[row.dataset.conf] = Number($('.p-val', row).value)
+      if (mode === 'off') conf[row.dataset.conf] = false
+    })
+    if (Object.keys(conf).length) ov.confidence = conf
+    const face = {}
+    $$('[data-face]').forEach((row) => { if ($('.p-mode', row).value === 'own') face[row.dataset.face] = Number($('.p-val', row).value) })
+    if (Object.keys(face).length) ov.face = face
+    const rules = {}
+    $$('[data-rule]').forEach((row) => {
+      const c = {}
+      const en = $('.p-enabled', row).value
+      if (en !== 'default') c.enabled = en === 'on'
+      const pat = $('.p-pattern', row)
+      if (pat && pat.value.trim() !== row.dataset.defaultPattern) c.pattern = pat.value.trim()
+      const sev = $('.p-severity', row).value
+      if (sev && sev !== row.dataset.defaultSeverity) c.severity = sev
+      if (Object.keys(c).length) rules[row.dataset.rule] = c
+    })
+    if (Object.keys(rules).length) ov.rules = rules
+    const types = $$('#p-doctypes input:checked').map((i) => i.value)
+    if (types.length) ov.doc_types = types
+    const ocr = $('#p-ocr').value
+    if (ocr !== 'default') ov.ocr_enabled = ocr === 'on'
+    if ($('#p-secret').value) ov.callback_secret = $('#p-secret').value
+    if ($('#p-secret-clear')?.checked) ov.callback_secret = ''
+    const msg = $('#p-msg')
+    try {
+      await putJson(`/v1/profiles/${slug}`, { name: $('#p-name').value, overrides: ov })
+      msg.className = 'ok'; msg.textContent = 'Saved'
+      await loadProfiles()
+      openProfile(slug)
+    } catch (err) { msg.className = 'err'; msg.textContent = err.message }
+  })
+  $('#p-delete').addEventListener('click', async () => {
+    if (!confirm(`Delete profile "${d.name}" and its keys?`)) return
+    try { await api(`/v1/profiles/${slug}`, { method: 'DELETE' }); $('#profile-detail').innerHTML = '<p class="muted">Deleted.</p>'; loadProfiles() }
+    catch (err) { $('#p-msg').className = 'err'; $('#p-msg').textContent = err.message }
+  })
+}

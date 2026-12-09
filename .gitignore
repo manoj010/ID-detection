@@ -14,3 +14,6 @@ model-pack/**/*.onnx
 model-pack/**/*.gguf
 model-pack/**/*.bin
 model-pack/**/*.safetensors
+
+# graphify output
+graphify-out/

@@ -20,6 +20,7 @@ uploads become training data, and an admin starts training from the UI.
 | [docs/OCR.md](docs/OCR.md) | The text reader: a second model that reads the card, compared with DocShield |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Changing the DocShield URL and other options from the Settings tab |
 | [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
+| [docs/PROFILES.md](docs/PROFILES.md) | One set of settings per use case (KYC, insurance...): own API keys, confidence bars, minimum age, document types |
 | [model-pack/README.md](model-pack/README.md) | The model files (DocuGuard, InsightFace, DocShield): where to get them and where they go |
 | [models/README.md](models/README.md) | The DocuGuard files, with checksums |
 

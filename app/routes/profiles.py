@@ -86,7 +86,12 @@ def update_profile(slug: str, body: ProfilePatch, db: Session = Depends(get_db))
         raise HTTPException(422, "The default profile is the defaults themselves: change them in the Rules and Settings tabs.")
     try:
         if body.overrides is not None:
-            profile.overrides = svc.validate(db, body.overrides)
+            fresh = svc.validate(db, body.overrides)
+            # the secret is never sent to the browser, so leaving it out of a save keeps it ("" removes it)
+            kept = (profile.overrides or {}).get("callback_secret")
+            if kept and "callback_secret" not in body.overrides:
+                fresh["callback_secret"] = kept
+            profile.overrides = fresh
         if body.name is not None:
             profile.name = body.name.strip()
     except ValueError as exc:
