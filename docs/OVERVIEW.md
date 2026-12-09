@@ -51,7 +51,7 @@ flagged documents, decide real or fake, and that decision becomes training data.
 
 ### Engine 2 · DocuGuard (trained image classifiers)
 
-A three-stage pipeline of Vision Transformers, from `final-project`:
+A three-stage pipeline of Vision Transformers, from `final-project` ([https://github.com/royboker/-final-project](https://github.com/royboker/-final-project)):
 
 | Stage | Question | Built-in model | Classes |
 |---|---|---|---|

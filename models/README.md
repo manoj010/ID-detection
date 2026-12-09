@@ -15,7 +15,7 @@ ID Verify reads them from here (`BUILTIN_MODELS_DIR=./models`).
 | `vit_passport_fraud_type_20k.pth` | 3 · passport fraud type | `c23488d25a97dfc27de88a8ae72ea0fcc6ff82b3f35449cf22ee8b362888c225` |
 | `vit_drivers_license_fraud_type_15k.pth` | 3 · driver licence fraud type | `71b1e4e141d3e849b20443b50c873636532b355f344cabd53ffd3ce786c8afeb` |
 
-About 560 MB in total. They come from DocuGuard (`final-project/models/final_models`).
+About 560 MB in total. They come from DocuGuard (`final-project/models/final_models` in [https://github.com/royboker/-final-project](https://github.com/royboker/-final-project)).
 Optional DiT-Base versions (`dit_*.pth`) are used too if placed here.
 
 Check a copy:

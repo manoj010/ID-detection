@@ -14,7 +14,7 @@ staff review**, and each staff decision becomes training data.
 | Check | How |
 |---|---|
 | Does the text on the card make sense? | **DocShield**, a vision LLM (`docshield-7b`) on an OpenAI-compatible server such as LM Studio, reads the fields and judges the layout |
-| Does the image look tampered or fake? | **DocuGuard**, three Vision Transformer models: document type, real/fake, fraud type |
+| Does the image look tampered or fake? | **DocuGuard** (from [royboker/-final-project](https://github.com/royboker/-final-project)), three Vision Transformer models: document type, real/fake, fraud type |
 | Is a second reader consistent? | Optional **text reader**: another vision model reads the card and is compared with DocShield (dates, numbers, names) |
 | Are the fields valid? | **Rules**: age limits, date logic (B.S. and A.D.), expiry, ID-number patterns, passport MRZ lines, your own custom rules |
 | Is it a copy of something seen before? | **Duplicates**: perceptual hash across all earlier checks |
@@ -109,3 +109,9 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 
 The tests use SQLite in memory and fake engines. One smoke test runs the real
 DocuGuard models when they are found in `models/` (or `REAL_MODELS_DIR`).
+
+## Credits
+
+The image-forgery models and the three-stage pipeline (DocuGuard) come from
+[royboker/-final-project](https://github.com/royboker/-final-project). ID Verify copies the model loader, pipeline and
+trainer from it and runs the trained model files.
