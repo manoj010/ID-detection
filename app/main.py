@@ -6,13 +6,13 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.auth import require_key
+from app.auth import admin_only, require_key
 from app.config import ROOT, get_settings
 from app.db import init_engine, session_factory
 from app.engines import get_engines
-from app.routes import checks, customers, data, models, rules, settings as settings_routes, training
+from app.routes import checks, customers, data, models, profiles as profile_routes, rules, settings as settings_routes, training
 from app.services.checks import DOC_TYPES
-from app.services import app_settings, confidence, instructions, worker
+from app.services import app_settings, confidence, instructions, profiles, worker
 from app.services.training import fail_interrupted_runs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI):
         fail_interrupted_runs(db)
         instructions.seed_defaults(db)
         confidence.seed_defaults(db)
+        profiles.seed_defaults(db)
         app_settings.apply(db)
     if s.docuguard_enabled:
         found = get_engines().docuguard.status()["builtin_found"]
@@ -43,8 +44,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ID Verify", version="0.1.0", lifespan=lifespan,
               description="Identity document checks: DocShield (vision LLM) + DocuGuard (ViT pipeline) + faces (InsightFace).")
-for router in (checks.router, customers.router, rules.router, settings_routes.router, data.router, training.router, models.router):
+# checks and customers: any key (a profile's key only sees its own profile); everything else: admin only
+for router in (checks.router, customers.router):
     app.include_router(router, dependencies=[Depends(require_key)])
+for router in (profile_routes.router, rules.router, settings_routes.router, data.router, training.router, models.router):
+    app.include_router(router, dependencies=[Depends(admin_only)])
 app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
 
 

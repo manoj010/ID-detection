@@ -22,6 +22,9 @@ class Check(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     external_ref: Mapped[str | None] = mapped_column(String(191), index=True)
+    # Which profile (use case: kyc, insurance...) this check was made under. Customers are per profile.
+    profile_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    profile_slug: Mapped[str | None] = mapped_column(String(64))
     source: Mapped[str] = mapped_column(String(16), default="api")
     doc_type_hint: Mapped[str | None] = mapped_column(String(64))
 
@@ -187,3 +190,32 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text)
     updated_by: Mapped[str | None] = mapped_column(String(191))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Profile(Base):
+    """A use case (kyc, insurance...) with its own settings. It stores only what differs from the
+    defaults (overrides); everything else follows the global rules and settings."""
+
+    __tablename__ = "profiles"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(191))
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class ProfileKey(Base):
+    """An API key that belongs to one profile. Only its hash is kept; the key is shown once."""
+
+    __tablename__ = "profile_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(32), ForeignKey("profiles.id"), index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(12))
+    label: Mapped[str | None] = mapped_column(String(191))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)

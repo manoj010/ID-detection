@@ -86,7 +86,7 @@ def _callback_only(check_id: str) -> None:
     with session_factory()() as db:
         check = db.get(Check, check_id)
         if check and check.callback_url:
-            check.callback_status = send_callback(check.callback_url, serialize(check))
+            check.callback_status = send_callback(check.callback_url, serialize(check), secret=_secret_for(db, check))
             db.commit()
 
 
@@ -147,26 +147,35 @@ def _run(check_id: str) -> None:
                 check.flag_reasons = ["processing_failed"]
                 check.notes = [f"processing_error:{str(exc)[:200]}"]
                 db.commit()
-            url, payload = check.callback_url, serialize(check)
+            url, payload, secret = check.callback_url, serialize(check), _secret_for(db, check)
 
     if url:  # outside the lock: a slow receiver must not hold up the customer's next check
-        status = send_callback(url, payload)
+        status = send_callback(url, payload, secret=secret)
         with session_factory()() as db:
             db.get(Check, check_id).callback_status = status
             db.commit()
 
 
-def signature(body: bytes) -> str:
+def _secret_for(db, check) -> str | None:
+    """The profile's own callback secret, if it has one."""
+    from app.models import Profile
+    from app.services import profiles
+
+    profile = db.get(Profile, check.profile_id) if check.profile_id else None
+    return profiles.effective(db, profile).callback_secret
+
+
+def signature(body: bytes, secret: str | None = None) -> str:
     s = get_settings()
-    secret = (s.webhook_secret or s.api_key or "").encode()
+    secret = (secret or s.webhook_secret or s.api_key or "").encode()
     return "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
 
 
-def send_callback(url: str, check: dict, delays=RETRY_DELAYS) -> str:
+def send_callback(url: str, check: dict, delays=RETRY_DELAYS, secret: str | None = None) -> str:
     """POST the result; retry on failure. Returns a short status for the record."""
     body = json.dumps({"event": "check.completed", "check": check}, ensure_ascii=False, default=str).encode()
     headers = {"Content-Type": "application/json", "X-IDVerify-Event": "check.completed",
-               "X-IDVerify-Signature": signature(body)}
+               "X-IDVerify-Signature": signature(body, secret)}
     last = ""
     for attempt, delay in enumerate((0, *delays)):
         if delay:

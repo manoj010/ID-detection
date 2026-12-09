@@ -20,6 +20,7 @@ The field tests do not have that problem, so they ship on.
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 import unicodedata
 from collections import Counter
 
@@ -171,9 +172,21 @@ def applies(rule: Rule, doc_type: str | None) -> bool:
     return dt == rule.doc_type or dt.startswith(rule.doc_type + "_")
 
 
-def active_rules(db: Session, doc_type: str | None, kind: str) -> list[Rule]:
-    rows = db.scalars(select(Rule).where(Rule.kind == kind, Rule.enabled.is_(True)).order_by(Rule.created_at, Rule.name)).all()
-    return [r for r in rows if applies(r, doc_type)]
+def active_rules(db: Session, doc_type: str | None, kind: str, overrides: dict | None = None) -> list[Rule]:
+    """The enabled rules of this kind that apply. `overrides` is a profile's {rule key: {enabled, pattern, severity}};
+    a changed rule is returned as a plain copy so the stored rule is never touched."""
+    rows = db.scalars(select(Rule).where(Rule.kind == kind).order_by(Rule.created_at, Rule.name)).all()
+    out = []
+    for r in rows:
+        o = (overrides or {}).get(r.builtin_key or r.id) or {}
+        if not o.get("enabled", r.enabled) or not applies(r, doc_type):
+            continue
+        if "pattern" in o or "severity" in o:
+            data = {c.name: getattr(r, c.name) for c in Rule.__table__.columns}
+            data.update({k: o[k] for k in ("pattern", "severity") if k in o})
+            r = SimpleNamespace(**data)
+        out.append(r)
+    return out
 
 
 def prompt_instructions(db: Session, doc_type: str | None) -> list[dict]:

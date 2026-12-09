@@ -14,9 +14,9 @@ from app import storage
 from app.config import get_settings
 from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
-from app.models import Check, TrainingSample, utcnow
+from app.models import Profile, Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import confidence, duplicates, faces, identity, instructions, ocr_compare, qr
+from app.services import confidence, duplicates, faces, identity, instructions, ocr_compare, profiles, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -119,10 +119,13 @@ def combine(docshield: dict | None, docshield_error: str | None,
 
 
 def create_check(db: Session, *, content: bytes, doc_type: str | None, external_ref: str | None,
-                 source: str, callback_url: str | None = None) -> Check:
+                 source: str, callback_url: str | None = None, profile=None) -> Check:
     """Save the image and a 'processing' row; the engines run in process_check."""
     stored, image = storage.save(content, "uploads")
+    profile = profile or profiles.default_profile(db)
     check = Check(
+        profile_id=profile.id,
+        profile_slug=profile.slug,
         external_ref=(external_ref or "").strip()[:191] or None,
         source=source,
         doc_type_hint=normalize_doc_type(doc_type),
@@ -147,7 +150,9 @@ def create_check(db: Session, *, content: bytes, doc_type: str | None, external_
 def process_check(db: Session, check: Check) -> Check:
     """Run every engine and rule on a stored check and record the verdict."""
     started = time.monotonic()
-    settings = get_settings()
+    profile = db.get(Profile, check.profile_id) if check.profile_id else None
+    eff = profiles.effective(db, profile)
+    settings = eff.settings  # the global settings with this profile's changes on top
     engines = get_engines()
     content = storage.absolute(check.image_path).read_bytes()
     image = storage.open_image(check.image_path)
@@ -156,7 +161,7 @@ def process_check(db: Session, check: Check) -> Check:
     timings: dict[str, int] = {}
     photo_only = hint in faces.PHOTO_ONLY_TYPES  # a selfie or passport-size photo: only the face is checked
     prompt_rules = instructions.prompt_instructions(db, hint)
-    field_tests = instructions.active_rules(db, hint, "field")
+    field_tests = instructions.active_rules(db, hint, "field", eff.rules)
 
     def timed(name, fn, *args):
         t = time.monotonic()
@@ -194,7 +199,7 @@ def process_check(db: Session, check: Check) -> Check:
 
         face = face_embedding = face_crop = None
         if settings.face_enabled and engines.face is not None:
-            face, face_embedding, face_crop = timed("face", faces.analyze, engines.face, image, hint)
+            face, face_embedding, face_crop = timed("face", faces.analyze, engines.face, image, hint, settings)
         else:
             notes.append("face_disabled")
 
@@ -228,18 +233,20 @@ def process_check(db: Session, check: Check) -> Check:
         field_result["issues"] += instructions.check_fields(field_tests, fields)
     rules = {
         "duplicates": duplicates.find(db, phash=check.phash, sha256=check.image_sha256, external_ref=ref,
-                                      max_distance=settings.duplicate_max_distance, exclude_id=check.id),
+                                      max_distance=settings.duplicate_max_distance, exclude_id=check.id,
+                                      profile_id=check.profile_id),
         "fields": field_result,
         "instructions": [r["name"] for r in prompt_rules],
         "face": face,
         "qr": None if photo_only else qr.read(image, hint, fields),
         "photo_only": photo_only,
+        "profile": {"slug": check.profile_slug, "changed": sorted((eff.profile.overrides or {}) if eff.profile and not eff.profile.is_default else {})},
         "ocr": ocr_result and {k: v for k, v in ocr_result.items() if k != "merged"},
     }
     rules["identity"] = identity.check(db, ref=ref, fields=fields, doc_type=hint,
                                        embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
-                                       qr=rules["qr"], exclude_id=check.id)
-    rules["confidence"] = confidence.check(confidence.thresholds(db), docshield, docuguard, None if photo_only else face)  # a plain photo is judged by its match, not by how sure the detector is
+                                       qr=rules["qr"], exclude_id=check.id, s=settings, profile_id=check.profile_id)
+    rules["confidence"] = confidence.check(eff.bars, docshield, docuguard, None if photo_only else face)  # a plain photo is judged by its match, not by how sure the detector is
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
     check.status = "done"
@@ -262,10 +269,10 @@ def process_check(db: Session, check: Check) -> Check:
 
 
 def run_check(db: Session, *, content: bytes, doc_type: str | None,
-              external_ref: str | None, source: str, callback_url: str | None = None) -> Check:
+              external_ref: str | None, source: str, callback_url: str | None = None, profile=None) -> Check:
     """Create and process in one go (the synchronous API)."""
     check = create_check(db, content=content, doc_type=doc_type, external_ref=external_ref,
-                         source=source, callback_url=callback_url)
+                         source=source, callback_url=callback_url, profile=profile)
     return process_check(db, check)
 
 
@@ -311,6 +318,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
     return {
         "id": check.id,
         "external_ref": check.external_ref,
+        "profile": check.profile_slug,
         "source": check.source,
         "doc_type_hint": check.doc_type_hint,
         "verdict": check.verdict,

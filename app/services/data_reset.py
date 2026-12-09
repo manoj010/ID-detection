@@ -11,11 +11,11 @@ import logging
 import shutil
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Check, ConfidenceRule, Rule, Setting, TrainedModel, TrainingRun, TrainingSample
+from app.models import Check, ConfidenceRule, Profile, ProfileKey, Rule, Setting, TrainedModel, TrainingRun, TrainingSample
 
 log = logging.getLogger(__name__)
 
@@ -75,8 +75,10 @@ def reset(db: Session, include_config: bool = False) -> dict:
     for model in (TrainingSample, TrainedModel, TrainingRun, Check):
         db.execute(delete(model))
     if include_config:
-        for model in (Rule, ConfidenceRule, Setting):
+        for model in (Rule, ConfidenceRule, Setting, ProfileKey):
             db.execute(delete(model))
+        db.execute(delete(Profile).where(Profile.is_default.is_(False)))
+        db.execute(update(Profile).values(overrides={}))
     db.commit()
     removed_files = sum(_empty(p) for p in _dirs().values())
 

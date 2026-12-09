@@ -9,21 +9,45 @@ import logging
 import os
 import secrets
 
-from fastapi import Header, HTTPException, status
+from dataclasses import dataclass
+
+from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.db import get_db
+from app.models import Profile
+from app.services import profiles
 
 log = logging.getLogger("id-verify")
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def require_key(x_api_key: str | None = Header(default=None)) -> None:
+@dataclass
+class Principal:
+    """Who is calling. profile is set for a profile's own key (it sees only that profile's checks);
+    None is the admin (the main API_KEY, or no key at all when the server is open)."""
+    profile: Profile | None = None
+
+
+def require_key(x_api_key: str | None = Header(default=None), db: Session = Depends(get_db)) -> Principal:
+    profile = profiles.resolve_key(db, x_api_key)  # a profile's key always means that profile
+    if profile is not None:
+        return Principal(profile)
     expected = get_settings().api_key
     if not expected:
-        return
+        return Principal(None)
     if not x_api_key or not hmac.compare_digest(x_api_key, expected):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid X-API-Key")
+    return Principal(None)
+
+
+def admin_only(principal: Principal = Depends(require_key)) -> Principal:
+    """For routes that change settings, rules, training or data: a profile key is not enough."""
+    if principal.profile is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This key belongs to a profile and cannot do that.")
+    return principal
 
 
 def open_to_network_without_key(host: str, api_key: str, allow_open: bool) -> bool:

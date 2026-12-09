@@ -63,9 +63,9 @@ def from_blob(blob: bytes | None) -> np.ndarray | None:
     return np.frombuffer(blob, dtype=np.float32) if blob else None
 
 
-def analyze(engine, image: Image.Image, doc_type: str | None) -> tuple[dict, bytes | None, str | None]:
+def analyze(engine, image: Image.Image, doc_type: str | None, s=None) -> tuple[dict, bytes | None, str | None]:
     """Return (rules.face, embedding blob, crop path). Never raises: a failure is reported in rules.face."""
-    s = get_settings()
+    s = s or get_settings()
     expected = doc_type in PHOTO_TYPES if doc_type else None
     result: dict = {"status": "not_found", "expects_photo": expected, "faces_found": 0,
                     "photo": None, "ghost": None, "issues": []}

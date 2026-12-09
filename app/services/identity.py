@@ -79,8 +79,9 @@ def card_pair(fields: dict, doc_type: str | None, qr: dict | None, earlier: list
 
 def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | None,
           embedding: np.ndarray | None, image_sha256: str, qr: dict | None = None,
-          exclude_id: str | None = None) -> dict:
-    s = get_settings()
+          exclude_id: str | None = None, s=None, profile_id: str | None = None) -> dict:
+    s = s or get_settings()
+    pf = [Check.profile_id == profile_id] if profile_id else []  # customers are per profile
     fields = rules.usable(fields or {}, doc_type)
     cn = rules.citizenship_number(fields, doc_type)
     age = rules.age_at_photo(fields, doc_type)
@@ -91,7 +92,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
     face_results: list[tuple[float, dict | None, str]] = []  # (similarity, issue, check_id)
 
     earlier = db.scalars(
-        select(Check).where(Check.external_ref == ref, Check.id != (exclude_id or ""), Check.status == "done",
+        select(Check).where(Check.external_ref == ref, Check.id != (exclude_id or ""), Check.status == "done", *pf,
                             or_(Check.review_label.is_(None), Check.review_label != "fake"))
         .order_by(Check.created_at.desc()).limit(MAX_EARLIER)
     ).all() if ref else []
@@ -146,7 +147,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
 
     if cn:
         rows = db.execute(select(Check.id, Check.external_ref)
-                          .where(Check.citizenship_no == cn, Check.id != (exclude_id or ""))).all()
+                          .where(Check.citizenship_no == cn, Check.id != (exclude_id or ""), *pf)).all()
         hits = [{"check_id": cid, "external_ref": r} for cid, r in rows if other(r)]
         if hits:
             result["other_customers"]["citizenship_number"] = hits[:10]
@@ -155,7 +156,7 @@ def check(db: Session, *, ref: str | None, fields: dict | None, doc_type: str | 
 
     if embedding is not None:
         rows = db.execute(select(Check.id, Check.external_ref, Check.face_embedding, Check.image_sha256)
-                          .where(Check.face_embedding.is_not(None), Check.id != (exclude_id or ""))).all()
+                          .where(Check.face_embedding.is_not(None), Check.id != (exclude_id or ""), *pf)).all()
         hits = []
         for cid, r, blob, sha in rows:
             if not other(r) or sha == image_sha256:  # the same file is reported by the duplicate check
