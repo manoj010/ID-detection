@@ -8,7 +8,13 @@ Two kinds, both set from the API/UI and stored in the `rules` table:
           test adds an issue (fail = suspected fake, warn = needs a person, note = shown only).
 
 The defaults below are copied into the table on start-up. Staff can switch them off or edit them,
-but not delete them (a deleted default would come back on the next start).
+but not delete them (a deleted default would come back on the next start). "Restore defaults"
+(POST /v1/rules/reset-defaults) puts every default back as shipped.
+
+The instruction (prompt) defaults ship OFF. Tested with docshield-7b: a block of rules in the prompt
+made it invent field values (a digit in a name, a zero document number, a B.S. date copied from the
+A.D. one) and call a genuine National ID fake, while without them it read the same card correctly.
+The field tests do not have that problem, so they ship on.
 """
 
 from __future__ import annotations
@@ -21,6 +27,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.engines.docshield import FIELD_KEYS
+from app.rules.bs_calendar import bs_text_to_ad
+from app.rules.fields import resolved_date
 from app.models import Rule
 
 KINDS = ("prompt", "field")
@@ -34,9 +42,15 @@ OPS = {
     "matches": ("The field must match this regular expression", True),
     "not_matches": ("The field must NOT match this regular expression", True),
     "min_length": ("The field must be at least this many characters", True),
+    # date tests work on a date's B.S. and A.D. forms together (field = date_of_birth and/or issue_date)
+    "bs_ad_match": ("The B.S. and A.D. forms of the date printed on the document are the same day", False),
+    "min_age_at_issue": ("The holder is at least this many years old on the issue date (value = years, e.g. 16)", True),
 }
+DATE_OPS = ("bs_ad_match", "min_age_at_issue")
+DATE_BASES = ["date_of_birth", "issue_date"]
 # Fields a rule can test: the ones DocShield reads, plus the list of other numbers on the card
 RULE_FIELDS = [*FIELD_KEYS, "other_numbers"]
+DATE_FIELDS = DATE_BASES  # what the date tests take as "field"
 
 MAX_VALUE = 300  # characters of a value that custom regular expressions are run on
 
@@ -57,9 +71,8 @@ DEFAULT_RULES: list[dict] = [
     {
         "builtin_key": "no_placeholder_text", "kind": "prompt", "doc_type": None,
         "name": "No template placeholders",
-        "text": "Numbers must look real. A number made of zeros or one repeated digit (0000000000, 1111111111), a "
-                "counting sequence (123456789), or words such as SAMPLE, TEST or XXXX are placeholders left over from "
-                "a template: treat the document as forged.",
+        "text": "Numbers must look real. A number made only of zeros, of one repeated digit or of a counting "
+                "sequence, or the words SAMPLE or TEST, is a placeholder left over from a template.",
     },
     {
         "builtin_key": "dates_agree", "kind": "prompt", "doc_type": None,
@@ -78,10 +91,10 @@ DEFAULT_RULES: list[dict] = [
         "builtin_key": "citizenship_layout", "kind": "prompt", "doc_type": "citizenship",
         "name": "Citizenship certificate layout",
         "text": "A citizenship certificate lists the certificate number, the full name (Nepali and English), the place "
-                "of birth (district, municipality, ward), the permanent address, the parents' names, the issuing office "
-                "and an officer's signature and stamp. A Non-Resident Nepali certificate also lists the foreign passport "
-                "number, the country of nationality and the ancestral details (father, mother, grandfather) with real "
-                "citizenship numbers. Blank, zero-filled or missing sections are suspicious.",
+                "of birth, the permanent address, the parents' names, the issuing office and an officer's signature and "
+                "stamp. A Non-Resident Nepali certificate also lists the foreign passport number, the country of "
+                "nationality and the ancestral details (father, mother, grandfather) with real citizenship numbers. "
+                "Blank or missing sections are suspicious.",
     },
     {
         "builtin_key": "names_no_digits", "kind": "field", "doc_type": None,
@@ -97,6 +110,24 @@ DEFAULT_RULES: list[dict] = [
         "severity": "fail", "text": "A field holds a placeholder (all zeros, a repeated digit, or sample text).",
     },
     {
+        "builtin_key": "dob_bs_ad_match", "kind": "field", "doc_type": None,
+        "name": "Birth date: B.S. and A.D. agree",
+        "field": "date_of_birth", "op": "bs_ad_match",
+        "severity": "fail", "text": "The B.S. and A.D. birth dates are not the same day.",
+    },
+    {
+        "builtin_key": "issue_bs_ad_match", "kind": "field", "doc_type": None,
+        "name": "Issue date: B.S. and A.D. agree",
+        "field": "issue_date", "op": "bs_ad_match",
+        "severity": "fail", "text": "The B.S. and A.D. issue dates are not the same day.",
+    },
+    {
+        "builtin_key": "min_age_at_issue", "kind": "field", "doc_type": None,
+        "name": "Holder was at least 16 on the issue date",
+        "field": "date_of_birth,issue_date", "op": "min_age_at_issue", "pattern": "16",
+        "severity": "fail", "text": "The holder was under the minimum age when the document was issued.",
+    },
+    {
         "builtin_key": "citizenship_name_required", "kind": "field", "doc_type": "citizenship",
         "name": "Citizenship certificate shows the holder's name",
         "field": "full_name_en,full_name_np", "op": "required",
@@ -107,18 +138,29 @@ DEFAULT_RULES: list[dict] = [
 
 # ── Storage ──────────────────────────────────────────────────────────────
 
-def seed_defaults(db: Session) -> int:
-    """Add the shipped rules that are missing. Existing ones (edited or switched off) are left alone."""
-    have = set(db.scalars(select(Rule.builtin_key).where(Rule.builtin_key.is_not(None))).all())
-    added = 0
+def default_values(d: dict) -> dict:
+    """A default rule as column values: prompt rules ship off, field tests on."""
+    return {"enabled": d["kind"] != "prompt", "created_by": "default", **d}
+
+
+def seed_defaults(db: Session, reset: bool = False) -> int:
+    """Add the shipped rules that are missing. Existing ones (edited or switched off) are left alone,
+    unless reset=True, which puts every default back as shipped. Returns how many were added or reset."""
+    have = {r.builtin_key: r for r in db.scalars(select(Rule).where(Rule.builtin_key.is_not(None))).all()}
+    changed = 0
     for d in DEFAULT_RULES:
-        if d["builtin_key"] in have:
-            continue
-        db.add(Rule(enabled=True, created_by="default", **{k: v for k, v in d.items()}))
-        added += 1
-    if added:
+        values = default_values(d)
+        row = have.get(d["builtin_key"])
+        if row is None:
+            db.add(Rule(**values))
+            changed += 1
+        elif reset:
+            for k, v in {"doc_type": None, "field": None, "op": None, "pattern": None, **values}.items():
+                setattr(row, k, v)
+            changed += 1
+    if changed:
         db.commit()
-    return added
+    return changed
 
 
 def applies(rule: Rule, doc_type: str | None) -> bool:
@@ -167,11 +209,12 @@ def clean(data: dict) -> dict:
     fields = [f.strip() for f in (out.get("field") or "").split(",") if f.strip()]
     if not fields:
         raise ValueError("Pick the field(s) to test, or * for all.")
-    bad = [f for f in fields if f != "*" and f not in RULE_FIELDS]
+    op = out.get("op")
+    allowed = DATE_BASES if op in DATE_OPS else RULE_FIELDS
+    bad = [f for f in fields if (f != "*" or op in DATE_OPS) and f not in allowed]
     if bad:
         raise ValueError(f"Unknown field(s): {', '.join(bad)}.")
     out["field"] = ",".join(fields)
-    op = out.get("op")
     if op not in OPS:
         raise ValueError(f"op must be one of: {', '.join(OPS)}.")
     pattern = (out.get("pattern") or "").strip()
@@ -182,8 +225,8 @@ def clean(data: dict) -> dict:
             re.compile(pattern)
         except re.error as exc:
             raise ValueError(f"Not a valid regular expression: {exc}.") from exc
-    if op == "min_length" and not pattern.isdigit():
-        raise ValueError("min_length needs a whole number.")
+    if op in ("min_length", "min_age_at_issue") and not pattern.isdigit():
+        raise ValueError(f"{op} needs a whole number.")
     out["pattern"] = pattern or None
     out["text"] = out["text"] or f"{out['name']} failed."
     return out
@@ -246,12 +289,45 @@ def _fails(rule: Rule, field: str, value: str) -> bool:
     return False
 
 
+def _date_issue(rule: Rule, fields: dict) -> str | None:
+    """Detail of what is wrong for a date test, or None when it passes or cannot be judged."""
+    names = [f.strip() for f in (rule.field or "").split(",") if f.strip()]
+    if rule.op == "bs_ad_match":
+        for base in names:
+            printed = _iso(fields.get(f"{base}_ad"))
+            bs_text = str(fields.get(f"{base}_bs") or "").strip()
+            from_bs = bs_text_to_ad(bs_text)
+            if printed and from_bs and printed != from_bs:
+                return f"{base}: B.S. {bs_text} is {from_bs}, but the A.D. date printed is {printed}"
+        return None
+    if rule.op == "min_age_at_issue":
+        dob, issued = resolved_date(fields, "date_of_birth"), resolved_date(fields, "issue_date")
+        if dob and issued:
+            age = issued.year - dob.year - ((issued.month, issued.day) < (dob.month, dob.day))
+            if age < int(rule.pattern or 16):
+                return f"born {dob}, issued {issued}: the holder was {age}, minimum {int(rule.pattern or 16)}"
+    return None
+
+
+def _iso(v):
+    from datetime import date
+    try:
+        return date.fromisoformat(str(v).strip()[:10]) if v else None
+    except ValueError:
+        return None
+
+
 def check_fields(rules: list[Rule], fields: dict | None) -> list[dict]:
     """Run the field rules on what DocShield read. Returns issues like app.rules.fields.check does."""
     fields = fields or {}
     issues: list[dict] = []
     for rule in rules:
         names = [f.strip() for f in (rule.field or "").split(",") if f.strip()]
+        if rule.op in DATE_OPS:
+            detail = _date_issue(rule, fields)
+            if detail:
+                issues.append(_issue(rule, f"{rule.text} ({detail})"))
+            continue
         if rule.op == "required":
             empty = [n for n in names if n != "*" and not str(fields.get(n) or "").strip()]
             # several fields = any one of them is enough ("full_name_en,full_name_np")

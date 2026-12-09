@@ -14,7 +14,13 @@ A failed field test adds an issue: **fail** → verdict `suspected_fake`, **warn
 
 ## Default rules
 
-Switch off or edit them in the Rules tab; they cannot be deleted (they would return on restart).
+Switch them on or off, or edit them, in the Rules tab; they cannot be deleted (they would return on restart).
+**Restore default rules** (or `POST /v1/rules/reset-defaults`) puts them back as shipped.
+
+**The instructions ship off, the field tests on.** Tested with docshield-7b, a block of instructions made
+the model invent values (a digit in a name, a zero document number, a B.S. date copied from the A.D. one)
+and call a genuine National ID fake; without them it read the card correctly. Field tests run in code on what
+was read, so they do not have that problem. Turn instructions on one at a time and compare.
 
 - Instructions, all documents: names are names · values sit under their own label · no template
   placeholders (0000000000, 123456789, SAMPLE) · B.S. and A.D. dates agree · the photo belongs
@@ -22,7 +28,16 @@ Switch off or edit them in the Rules tab; they cannot be deleted (they would ret
 - Instruction, citizenship: the layout of a (non-resident) citizenship certificate, including
   ancestral numbers that must not be zeros.
 - Field tests: no digits in name fields (warn) · no placeholder values in any field (fail) ·
-  citizenship shows the holder's name (warn).
+  citizenship shows the holder's name (warn) · birth date and issue date: B.S. and A.D. must be the
+  same day (fail) · the holder must be at least 16 on the issue date (fail; change the age in the rule).
+
+## Dates (B.S. and A.D.)
+
+Nepali documents print B.S. dates, often next to A.D. ones. The date tests convert B.S. to A.D. in code
+(calendar 2000-2090 B.S., the table used by omichat), so `2058-10-04` is checked as 2002-01-17. If only a
+B.S. date is printed, it is converted and used for the age and issue-before-birth checks. A B.S. date that
+cannot be read as a valid date (the reader often misreads Devanagari digits) is not judged, only a valid
+B.S. date that differs from the A.D. one fails.
 
 ## Field tests
 
@@ -40,6 +55,8 @@ Switch off or edit them in the Rules tab; they cannot be deleted (they would ret
 | `matches` | the value does not match the regular expression in `pattern` |
 | `not_matches` | the value matches the regular expression |
 | `min_length` | the value is shorter than `pattern` characters |
+| `bs_ad_match` | the B.S. and A.D. forms of a date (`date_of_birth` or `issue_date`) are not the same day |
+| `min_age_at_issue` | the holder was younger than `pattern` years (default 16) on the issue date |
 
 `doc_type` limits a rule to one type; `citizenship` covers `citizenship_front` and `_back`; empty = all.
 
@@ -76,7 +93,8 @@ Each check has a minimum confidence, 80% by default:
 | Photo check (`face`) | the detector that finds the holder's photo |
 
 If the first two say *real* with less confidence than their bar, or the photo check is less sure than its bar that it found the photo, the check is **inconclusive** (flagged for review) instead of likely
-real. A *fake* answer is always flagged, whatever its confidence. Set the bars in the Rules tab
+real. A *fake* answer that is below its bar is not trusted either: it also goes to review
+(`inconclusive`) instead of `suspected_fake`, because a model that is 54% sure is guessing. Set the bars in the Rules tab
 (top card) or with the API; switch a module's bar off to ignore it.
 
 ```

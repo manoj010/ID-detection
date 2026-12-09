@@ -98,8 +98,10 @@ def _rules_block(instructions: list[dict] | None) -> str:
         return ""
     lines = "\n".join(f"{n}. {t}" for n, t in enumerate(items, 1))
     return (
-        "\n\nRules for this document. Check every one. If the document breaks a rule, the verdict is \"fake\" "
-        f"and fake_indicators must say which rule it broke:\n{lines}"
+        "\n\nChecklist for this document. Report a rule as broken only if you can point to the exact text or "
+        "area that breaks it, and quote that in fake_indicators. If you are not sure, the rule is NOT broken. "
+        "A genuine card that breaks none of these is judged on the image evidence as usual; a clear break means "
+        f"the verdict is \"fake\":\n{lines}"
     )
 
 

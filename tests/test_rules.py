@@ -48,9 +48,12 @@ def test_field_rules():
     assert {("mrz_checksum_failed", "fail"), ("mrz_mismatch", "fail"), ("document_expired", "warn"),
             ("foreign_document", "note")} <= codes(r)
 
-    # citizenship issued at 14
+    # the minimum age at issue is a rule in the Rules tab (see test_rules_api), not a fixed check
     r = fields.check({"date_of_birth_ad": "2000-05-01", "issue_date_ad": "2014-06-01"}, "citizenship_front", today)
-    assert codes(r) == {("issued_before_16", "warn")}
+    assert codes(r) == set()
+    # only a B.S. birth date is printed: it is converted (2058-10-04 = 2002-01-17), so issuing before it fails
+    assert ("issued_before_birth", "fail") in codes(
+        fields.check({"date_of_birth_bs": "2058-10-04", "issue_date_ad": "2001-01-01"}, "national_id_front", today))
 
     assert ("issued_before_birth", "fail") in codes(
         fields.check({"date_of_birth_ad": "2000-05-01", "issue_date_ad": "1999-01-01"}, "national_id_front", today))

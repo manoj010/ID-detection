@@ -4,6 +4,14 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '')
+// Flag reasons use engine names in the API; show them in plain words
+const REASONS = {
+  docshield_fake: 'text/content check says fake', docuguard_fake: 'image forgery check says fake',
+  docshield_unavailable: 'text/content check unavailable', docuguard_unavailable: 'image forgery check unavailable',
+  low_confidence_docshield: 'text/content check not sure enough', low_confidence_docuguard: 'image forgery check not sure enough',
+  low_confidence_face: 'photo check not sure enough', duplicate_image: 'same image sent before',
+}
+const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
 let DOC_TYPES = []
 
@@ -51,9 +59,9 @@ async function loadHealth() {
   const d = h.docshield
   const ds = !d.enabled ? 'off' : !d.configured ? 'not set' : d.working ? 'working'
     : d.reachable ? 'reachable but not answering' : 'unreachable'
-  $('#health').title = d.enabled && !d.working ? `DocShield: ${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}` : ''
-  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · DocShield ${ds} · DocuGuard ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})` +
-    ` · Faces ${!h.face?.enabled ? 'off' : h.face.error ? 'error' : h.face.loaded ? 'loaded' : 'load on first check'}`
+  $('#health').title = d.enabled && !d.working ? `Text and content check: ${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}` : ''
+  $('#health').textContent = `DB ${h.database ? 'ok' : 'down'} · Text check ${ds} · Image check ${h.docuguard.builtin_models} built-in models (${h.docuguard.device})` +
+    ` · Photo check ${!h.face?.enabled ? 'off' : h.face.error ? 'error' : h.face.loaded ? 'loaded' : 'load on first check'}`
 }
 
 // ── Result rendering (shared by Check and Review) ──────────────────────
@@ -61,7 +69,7 @@ function fmtTimings(c) {
   const t = c.timings
   const sec = (ms) => `${(ms / 1000).toFixed(1)} s`
   if (!t) return c.duration_ms != null ? sec(c.duration_ms) : ''
-  const names = { docshield: 'DocShield', docuguard: 'DocuGuard', face: 'Face' }
+  const names = { docshield: 'Text check', docuguard: 'Image check', face: 'Photo check' }
   const parts = Object.keys(names).filter((k) => t[k] != null).map((k) => `${names[k]} ${sec(t[k])}`)
   return `${sec(t.total ?? c.duration_ms)} total (${parts.join(' · ')})`
 }
@@ -82,16 +90,16 @@ async function renderCheck(c) {
       <div>
         <span class="badge b-${c.verdict}">${LABELS[c.verdict] || c.verdict}</span>
         ${c.flagged ? '<strong> · flagged for review</strong>' : ''}
-        <div class="muted">${esc(c.flag_reasons.join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
+        <div class="muted">${esc(c.flag_reasons.map(reasonLabel).join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
         <div class="muted">${esc(c.doc_type_hint || 'type auto-detected')} · ${fmtTimings(c)} · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
       </div>
       <div class="engine">
-        <h3>1 · DocShield ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
+        <h3>1 · Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
         ${c.docshield_error ? `<p class="err">${esc(c.docshield_error)}</p>` : ''}
         ${ds ? `<p>${esc(ds.summary)}</p><strong>Looks fake because</strong>${list(ds.fake_indicators)}<strong>Looks real because</strong>${list(ds.real_indicators)}` : ''}
       </div>
       <div class="engine">
-        <h3>2 · DocuGuard ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}</span>` : ''}</h3>
+        <h3>2 · Image forgery check ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}${dg.binary?.confidence != null ? ' ' + Math.round(dg.binary.confidence * 100) + '%' : ''}</span>` : ''}</h3>
         ${c.docuguard_error ? `<p class="err">${esc(c.docuguard_error)}</p>` : ''}
         ${dg ? `<p class="muted">Judged as <b>${esc(dg.judged_as)}</b>${dg.fallback ? ' using a generic built-in model (no trained model for this type yet)' : ''}</p>
         <table><tr><th>Stage</th><th>Result</th><th>Conf.</th><th>Model</th></tr>
@@ -186,7 +194,7 @@ function renderRules(rules, fields) {
         <code>${esc(m.check_id.slice(0, 8))}</code> ${m.external_ref ? 'ref ' + esc(m.external_ref) : 'no ref'}
         ${m.other_customer ? '<b>· another customer</b>' : '· same customer'} · ${when(m.created_at)}</li>`).join('')}</ul>`
     : '<p class="muted">No earlier upload of this image.</p>'
-  const mrzHtml = !mrz ? '<p class="muted">Needs DocShield to read the document.</p>'
+  const mrzHtml = !mrz ? '<p class="muted">Needs the text and content check to read the document.</p>'
     : mrz.status === 'not_found' ? '<p class="muted">No machine-readable lines.</p>'
     : `<p><span class="badge b-${mrz.status === 'pass' ? 'real' : mrz.status === 'fail' ? 'fake' : 'pending'}">${mrz.status}</span>
        ${mrz.format || ''} ${mrz.checks ? Object.entries(mrz.checks).map(([k, ok]) => `${ok ? '✓' : '✗'} ${k.replace('_', ' ')}`).join(' · ') : esc(mrz.detail || '')}</p>
@@ -292,7 +300,7 @@ $('#check-form').addEventListener('submit', async (e) => {
   const box = $('#check-result')
   const tick = () => {
     box.innerHTML = `<p class="muted">Checking… ${Math.round((Date.now() - started) / 1000)} s
-      (DocShield usually takes 25–40 s; DocuGuard, face and QR run alongside it)</p>`
+      (the text and content check usually takes 25–40 s; the image, photo and QR checks run alongside it)</p>`
   }
   tick()
   const timer = setInterval(tick, 1000)
@@ -546,13 +554,16 @@ async function loadRules() {
       <td>${r.kind === 'field' ? sevBadge(r.severity)
         : '<span class="badge b-fake" title="The AI reader is told to answer fake and name the rule">marks as fake</span>'}</td>
       <td><button class="secondary" data-edit="${r.id}">Edit</button>${r.builtin ? '' : ` <button class="danger" data-del="${r.id}">Delete</button>`}</td></tr>`
+    const tablePrompt = () => `<p class="muted warn-note">Instructions are <b>off by default</b>: with the small AI reader, a block of
+      instructions can make it misread the card (it may invent values). Turn them on one at a time and compare the results. The field tests below
+      are done in code and are reliable.</p>` + table('Text-based instructions', 'prompt')
     const table = (title, kind) => {
       const rows = items.filter((r) => r.kind === kind)
       return `<div class="card"><h2>${title}</h2>${rows.length
         ? `<table><tr><th>On</th><th>Name</th><th>Applies to</th><th>${kind === 'prompt' ? 'Instruction' : 'Test'}</th><th>If it fails</th><th></th></tr>${rows.map(row).join('')}</table>`
         : '<p class="muted">None yet.</p>'}</div>`
     }
-    $('#rules-list').innerHTML = table('Text-based instructions', 'prompt') + table('Field tests', 'field')
+    $('#rules-list').innerHTML = tablePrompt() + table('Field tests', 'field')
     $$('#rules-list [data-toggle]').forEach((c) => c.addEventListener('change', async () => {
       try { await api(`/v1/rules/${c.dataset.toggle}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: c.checked }) }) } catch (err) { alert(err.message) }
       loadRules()
@@ -569,6 +580,10 @@ async function loadRules() {
 form().kind.addEventListener('change', syncRuleForm)
 form().op.addEventListener('change', syncRuleForm)
 $('#rule-new').addEventListener('click', newRule)
+$('#rules-reset').addEventListener('click', async () => {
+  if (!confirm('Put every default rule back as shipped? Your own rules are not changed.')) return
+  try { const r = await api('/v1/rules/reset-defaults', { method: 'POST' }); $('#rules-reset-msg').textContent = ` ${r.reset} defaults restored.`; loadRules() } catch (err) { $('#rules-reset-msg').textContent = err.message }
+})
 $('#rule-cancel').addEventListener('click', () => dialog().close())
 dialog().addEventListener('close', resetRuleForm)
 // a click on the dimmed backdrop closes it too

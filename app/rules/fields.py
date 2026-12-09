@@ -12,6 +12,7 @@ import re
 from datetime import date
 
 from app.rules import mrz as mrz_rules
+from app.rules.bs_calendar import bs_text_to_ad
 
 CITIZENSHIP_TYPES = ("citizenship", "citizenship_front", "citizenship_back")
 
@@ -21,6 +22,11 @@ def _date(v) -> date | None:
         return date.fromisoformat(str(v).strip()[:10]) if v else None
     except ValueError:
         return None
+
+
+def resolved_date(fields: dict, base: str) -> date | None:
+    """The date of `base` (date_of_birth, issue_date): the printed A.D. date, else the B.S. date converted."""
+    return _date(fields.get(f"{base}_ad")) or bs_text_to_ad(fields.get(f"{base}_bs"))
 
 
 def _alnum(v) -> str:
@@ -64,15 +70,13 @@ def check(fields: dict | None, doc_type: str | None, today: date | None = None) 
     if expiry and expiry < today:
         add("document_expired", "warn", f"Expired on {expiry}.")
 
-    dob = _date(fields.get("date_of_birth_ad")) or _date(parsed.get("birth_date"))
+    dob = resolved_date(fields, "date_of_birth") or _date(parsed.get("birth_date"))
     if dob and (dob > today or _years_between(dob, today) > 120):
         add("implausible_birth_date", "warn", f"Birth date {dob} is not plausible.")
 
-    issued = _date(fields.get("issue_date_ad"))
-    if dob and issued:
-        if issued < dob:
-            add("issued_before_birth", "fail", f"Issue date {issued} is before the birth date {dob}.")
-        elif doc_type in CITIZENSHIP_TYPES and _years_between(dob, issued) < 16:
-            add("issued_before_16", "warn", f"Citizenship issued at age {_years_between(dob, issued)}; it is normally issued at 16 or older.")
+    issued = resolved_date(fields, "issue_date")
+    if dob and issued and issued < dob:
+        add("issued_before_birth", "fail", f"Issue date {issued} is before the birth date {dob}.")
+    # the minimum age at issue is a rule you can change (Rules tab: min_age_at_issue), not fixed here
 
     return {"issues": issues, "mrz": mrz}

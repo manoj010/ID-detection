@@ -120,6 +120,12 @@ def try_rules(body: TryIn, db: Session = Depends(get_db)):
     return {"issues": svc.check_fields(svc.active_rules(db, dt, "field"), body.fields)}
 
 
+@router.post("/reset-defaults")
+def reset_defaults(db: Session = Depends(get_db)):
+    """Put every default rule back as shipped (text, on/off, severity). Your own rules are not touched."""
+    return {"reset": svc.seed_defaults(db, reset=True)}
+
+
 @router.post("", status_code=201)
 def create_rule(body: RuleIn, db: Session = Depends(get_db)):
     data = _clean(body.model_dump())

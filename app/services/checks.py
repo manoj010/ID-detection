@@ -53,10 +53,12 @@ def combine(docshield: dict | None, docshield_error: str | None,
     reasons: list[str] = []
     notes: list[str] = []
     rules = rules or {}
+    # an engine that answered with less confidence than its bar is not trusted to say fake either
+    unsure = set((rules.get("confidence") or {}).get("low", []))
 
-    if docshield and docshield.get("verdict") == "fake":
+    if docshield and docshield.get("verdict") == "fake" and "docshield" not in unsure:
         reasons.append("docshield_fake")
-    if docuguard and docuguard.get("verdict") == "fake":
+    if docuguard and docuguard.get("verdict") == "fake" and "docuguard" not in unsure:
         reasons.append("docuguard_fake")
     issues = [i for key in ("fields", "face", "qr", "identity", "confidence") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
