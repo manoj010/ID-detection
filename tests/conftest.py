@@ -34,6 +34,12 @@ class FakeDocShield:
     def ping(self):
         return True
 
+    def forget_probe(self):
+        pass
+
+    def probe(self, force=False):
+        return {"ok": True, "error": None, "at": None, "latency_ms": 1}
+
     def health(self):
         return {"configured": True, "working": True, "probe": {"ok": True, "error": None, "at": None, "latency_ms": 1},
                 "last_ok_at": None, "last_error": None, "last_error_at": None}

@@ -16,6 +16,7 @@
       <button data-tab="rules">Rules</button>
       <button data-tab="training">Training</button>
       <button data-tab="models">Models</button>
+      <button data-tab="settings">Settings</button>
     </nav>
     <div class="status" id="health">…</div>
   </header>
@@ -147,6 +148,14 @@
       <div id="runs"></div>
       <h2>Samples</h2>
       <div id="samples" class="thumbs"></div>
+    </section>
+
+    <!-- SETTINGS: what used to be edited in .env -->
+    <section id="tab-settings" class="tab">
+      <p class="muted">These replace the matching lines of <code>.env</code>. A value saved here is kept in the database and wins over
+        <code>.env</code>; <b>Use .env value</b> removes it. They apply to the next check, no restart. Server address, port, database and
+        folders still come from <code>.env</code> / Docker.</p>
+      <form id="settings-form" class="card"></form>
     </section>
 
     <!-- MODELS -->

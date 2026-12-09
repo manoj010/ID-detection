@@ -42,7 +42,7 @@ async function imgUrl(path) {
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, training: loadTraining, models: loadModels }
+const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, training: loadTraining, models: loadModels, settings: loadSettings }
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
@@ -616,6 +616,52 @@ $('#preview-run').addEventListener('click', async () => {
     const q = $('#preview-doc-type').value
     $('#preview-out').textContent = (await api(`/v1/rules/prompt-preview${q ? `?doc_type=${q}` : ''}`)).prompt
   } catch (err) { $('#preview-out').textContent = err.message }
+})
+
+// ── Settings tab ────────────────────────────────────────────────────────
+async function loadSettings() {
+  const form = $('#settings-form')
+  try {
+    const { items } = await api('/v1/settings')
+    const groups = [...new Set(items.map((i) => i.group))]
+    const field = (i) => {
+      const id = `set-${i.key}`
+      const input = i.type === 'bool'
+        ? `<select id="${id}" name="${i.key}"><option value="true" ${i.value ? 'selected' : ''}>On</option><option value="false" ${i.value ? '' : 'selected'}>Off</option></select>`
+        : i.type === 'secret'
+          ? `<input id="${id}" name="${i.key}" type="password" autocomplete="new-password" placeholder="${i.is_set ? '•••••••• saved (type to replace)' : 'not set'}" />`
+          : `<input id="${id}" name="${i.key}" ${['int', 'float'].includes(i.type) ? 'type="number" step="any"' : ''} value="${esc(i.value)}" />`
+      return `<div class="set-row"><label for="${id}">${esc(i.label)}</label>${input}
+        <span class="muted">${i.from_web ? `<span class="badge b-reviewed">set here</span> <a href="#" data-reset="${i.key}">Use .env value</a>` : 'from .env'}${i.help ? ' · ' + esc(i.help) : ''}</span></div>`
+    }
+    form.innerHTML = groups.map((g) => `<h2>${esc(g)}</h2>${items.filter((i) => i.group === g).map(field).join('')}
+      ${g.startsWith('Text and content') ? '<div class="row-form"><button type="button" class="secondary" id="set-test">Test the connection</button><span id="set-test-out" class="muted"></span></div>' : ''}`).join('') +
+      '<div class="row-form"><button type="submit">Save settings</button><span id="set-msg" class="muted"></span></div>'
+    $$('#settings-form [data-reset]').forEach((a) => a.addEventListener('click', async (e) => {
+      e.preventDefault()
+      try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); loadSettings(); loadHealth() } catch (err) { $('#set-msg').textContent = err.message }
+    }))
+    $('#set-test')?.addEventListener('click', async () => {
+      const out = $('#set-test-out')
+      out.textContent = ' Testing… (save first to test new values)'
+      try {
+        const r = await api('/v1/settings/test-docshield', { method: 'POST' })
+        out.innerHTML = r.ok ? ` <span class="badge b-real">working</span> answered in ${r.latency_ms} ms` : ` <span class="badge b-fake">failed</span> ${esc(r.error || '')}`
+      } catch (err) { out.textContent = err.message }
+    })
+  } catch (err) { form.innerHTML = `<p class="err">${esc(err.message)}</p>` }
+}
+
+$('#settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const values = {}
+  $$('#settings-form [name]').forEach((el) => { values[el.name] = el.value })
+  try {
+    const r = await api('/v1/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, updated_by: $('#reviewer-name')?.value || null }) })
+    await loadSettings()
+    $('#set-msg').textContent = r.changed.length ? `Saved (${r.changed.length} changed).` : 'Nothing changed.'
+    loadHealth()
+  } catch (err) { $('#set-msg').textContent = err.message }
 })
 
 loadHealth()

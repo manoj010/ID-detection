@@ -326,6 +326,11 @@ class DocShieldClient:
             self._probe_time = time.monotonic()
             return self._probe
 
+    def forget_probe(self) -> None:
+        """The settings changed: the cached test result no longer applies."""
+        with self._probe_lock:
+            self._probe, self._probe_time = None, 0.0
+
     def health(self) -> dict:
         probe = self.probe()
         return {"configured": self.configured, "working": probe["ok"], "probe": probe,
