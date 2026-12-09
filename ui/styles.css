@@ -110,3 +110,9 @@ form.dirty .set-bar { background: #fff8e6; border-top-color: #f0d78c; }
 @media (max-width: 760px) { .set-row { grid-template-columns: 1fr; } .set-src { text-align: left; } .set-head { flex-direction: column; } }
 .set-label label { display: block; margin: 0; }
 #tab-settings > p { max-width: 980px; margin: 14px auto; }
+
+.danger-zone { max-width: 980px; margin: 24px auto 90px; border-color: #e7b9b5; }
+.danger-zone h2 { color: var(--bad); margin-top: 0; }
+.danger-zone .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+button.danger:disabled { opacity: .45; cursor: not-allowed; }

@@ -41,6 +41,28 @@ def normalize_fraud_type(value: str | None) -> str | None:
     return value or None
 
 
+PHOTO_WORDS = re.compile(r"photo|face|portrait|picture|passport[- ]size|holder", re.I)
+
+
+def fix_regions(docshield: dict | None, face: dict | None, width: int, height: int) -> None:
+    """DocShield's boxes are rough. A box about the holder's photo is replaced by the face detector's
+    (exact), and boxes too thin to mean anything (under 1% of the image) are dropped."""
+    if not docshield or not docshield.get("regions"):
+        return
+    photo = ((face or {}).get("photo") or {}).get("bbox")
+    out = []
+    for r in docshield["regions"]:
+        if photo and width and height and PHOTO_WORDS.search(f"{r.get('label', '')}"):
+            x1, y1, x2, y2 = photo
+            r = {**r, "left": round(100 * max(0, x1) / width, 2), "top": round(100 * max(0, y1) / height, 2),
+                 "width": round(100 * (min(width, x2) - max(0, x1)) / width, 2),
+                 "height": round(100 * (min(height, y2) - max(0, y1)) / height, 2), "box_from": "face_detector"}
+        if r["width"] < 1 or r["height"] < 1:
+            continue
+        out.append(r)
+    docshield["regions"] = out
+
+
 def combine(docshield: dict | None, docshield_error: str | None,
             docuguard: dict | None, docuguard_error: str | None,
             rules: dict | None = None) -> tuple[str, bool, list[str], list[str]]:
@@ -180,6 +202,7 @@ def process_check(db: Session, check: Check) -> Check:
                 log.warning("Text reader failed: %s", exc)
                 ocr_error = str(exc)
 
+    fix_regions(docshield, face, check.width, check.height)
     ds_fields = (docshield or {}).get("fields")
     # Both readers: compare them, and use the merged fields for the rules. Otherwise DocShield's alone.
     ocr_result = None

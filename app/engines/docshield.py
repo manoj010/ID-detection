@@ -237,12 +237,21 @@ def normalize(obj: dict) -> dict:
     if c is not None and 0 < c <= 1:
         c *= 100
     lst = lambda k: obj.get(k) if isinstance(obj.get(k), list) else []  # noqa: E731
+    verdict = "fake" if "fake" in str(obj.get("verdict", "")).lower() else "real"
+    real = [str(x) for x in lst("real_indicators")]
+    fake = [str(x) for x in lst("fake_indicators")]
+    # The model sometimes files its reasons under the wrong heading: a "fake" verdict whose only reasons are
+    # under "looks real" (or the reverse). Put them under the heading that matches the verdict and say so.
+    swapped = (verdict == "fake" and not fake and bool(real)) or (verdict == "real" and not real and bool(fake))
+    if swapped:
+        real, fake = fake, real
     return {
-        "verdict": "fake" if "fake" in str(obj.get("verdict", "")).lower() else "real",
+        "verdict": verdict,
         "confidence": None if c is None else round(max(0.0, min(100.0, c)), 1),
         "summary": str(obj.get("summary") or ""),
-        "real_indicators": [str(x) for x in lst("real_indicators")],
-        "fake_indicators": [str(x) for x in lst("fake_indicators")],
+        "real_indicators": real,
+        "fake_indicators": fake,
+        "reasons_swapped": swapped,
         "suspicious_regions": lst("suspicious_regions"),
         "fields": normalize_fields(obj.get("fields")),
     }

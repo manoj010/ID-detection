@@ -96,6 +96,7 @@ async function renderCheck(c) {
       <div class="engine">
         <h3>1 · Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
         ${c.docshield_error ? `<p class="err">${esc(c.docshield_error)}</p>` : ''}
+        ${ds?.reasons_swapped ? '<p class="muted small">The model listed its reasons under the opposite heading to its verdict, so they were moved to match it.</p>' : ''}
         ${ds ? `<p>${esc(ds.summary)}</p><strong>Looks fake because</strong>${list(ds.fake_indicators)}<strong>Looks real because</strong>${list(ds.real_indicators)}` : ''}
       </div>
       <div class="engine">
@@ -694,7 +695,27 @@ function markDirty() {
   form.classList.toggle('dirty', changed.length > 0)
 }
 
+const fmtBytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`)
+async function loadDanger() {
+  try {
+    const s = await api('/v1/data/summary')
+    $('#danger-summary').innerHTML = `Right now: <b>${s.checks}</b> checks for <b>${s.customers}</b> customers, <b>${s.training_samples}</b> training samples, <b>${s.trained_models}</b> trained models, <b>${s.files}</b> files (${fmtBytes(s.bytes)}).`
+  } catch (err) { $('#danger-summary').textContent = err.message }
+}
+$('#danger-confirm').addEventListener('input', () => { $('#danger-go').disabled = $('#danger-confirm').value !== 'DELETE ALL DATA' })
+$('#danger-go').addEventListener('click', async () => {
+  const msg = $('#danger-msg')
+  if (!confirm('Delete ALL data? This cannot be undone.')) return
+  try {
+    const r = await postJson('/v1/data/reset', { confirm: $('#danger-confirm').value, include_config: $('#danger-config').checked })
+    msg.textContent = `Done: ${r.deleted.checks} checks, ${r.deleted.training_samples} samples, ${r.deleted.trained_models} trained models and ${r.files_removed} files deleted${r.config_reset ? '; rules and settings reset' : ''}.`
+    $('#danger-confirm').value = ''; $('#danger-go').disabled = true
+    loadDanger(); loadHealth(); if (r.config_reset) loadSettings()
+  } catch (err) { msg.textContent = err.message }
+})
+
 async function loadSettings(note = '') {
+  loadDanger()
   const form = $('#settings-form')
   try {
     const { items } = await api('/v1/settings')

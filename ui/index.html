@@ -156,6 +156,19 @@
         <code>.env</code>; <b>Use .env value</b> removes it. They apply to the next check, no restart. Server address, port, database and
         folders still come from <code>.env</code> / Docker.</p>
       <form id="settings-form"></form>
+      <section class="card danger-zone" id="danger-zone">
+        <h2>⚠️ Danger zone: delete all data</h2>
+        <p class="muted">Start over. This permanently deletes every check, customer, training sample, training run and trained model, and
+          their files (uploaded documents, face crops, training images). It keeps the built-in models, <code>.env</code> and, unless you tick
+          the box, your rules, confidence bars and settings. It cannot be undone.</p>
+        <div id="danger-summary" class="muted"></div>
+        <label class="check"><input type="checkbox" id="danger-config" /> Also reset my rules, confidence bars and settings to the defaults</label>
+        <div class="row-form">
+          <label>Type <b>DELETE ALL DATA</b> to confirm <input id="danger-confirm" autocomplete="off" placeholder="DELETE ALL DATA" /></label>
+          <button type="button" class="danger" id="danger-go" disabled>Delete all data</button>
+          <span id="danger-msg" class="muted"></span>
+        </div>
+      </section>
     </section>
 
     <!-- MODELS -->
