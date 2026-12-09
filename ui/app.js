@@ -2,7 +2,7 @@
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const barText = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
+const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`)
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '')
 // Flag reasons use engine names in the API; show them in plain words
 const REASONS = {
@@ -13,6 +13,8 @@ const REASONS = {
   doc_type_uncertain: 'document type unclear', doc_type_mismatch: 'text does not match the chosen type',
 }
 const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
+// Notes are short codes, some with a value after a colon (docuguard_not_trained_for:national_id_front)
+const noteLabel = (n) => n.replace(/^docuguard_not_trained_for:(.+)$/, 'no trained image model for $1 yet').replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
 let DOC_TYPES = []
 let PROFILES = []
@@ -47,7 +49,7 @@ async function imgUrl(path) {
 // ── Tabs ────────────────────────────────────────────────────────────────
 const loaders = { review: loadReview, customers: loadCustomers, rules: loadRules, profiles: loadProfiles, training: loadTraining, models: loadModels, settings: loadSettings }
 $$('nav button').forEach((b) => b.addEventListener('click', () => {
-  $$('nav button').forEach((x) => x.classList.toggle('active', x === b))
+  $$('nav button').forEach((x) => { x.classList.toggle('active', x === b); x.toggleAttribute('aria-current', x === b) })
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`))
   loaders[b.dataset.tab]?.()
 }))
@@ -116,17 +118,16 @@ async function renderCheck(c) {
   const regions = (ds?.regions || []).map((r) =>
     `<div class="region" style="left:${r.left}%;top:${r.top}%;width:${r.width}%;height:${r.height}%" title="${esc(r.reason)}"><span>${esc(r.label)}</span></div>`).join('')
   const list = (items) => (items?.length ? `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="muted">none</p>')
-  const stage = (name, s) => (s ? `<tr><td>${name}</td><td>${esc(s.predicted)}</td><td>${pct(s.confidence)}</td><td class="muted">${esc(s.model)}</td></tr>` : '')
+  const stage = (name, s) => (s ? `<tr><td>${name}</td><td>${esc(String(s.predicted).replace(/_/g, ' '))}</td><td>${pct(s.confidence)}</td><td class="muted">${esc(s.model)}</td></tr>` : '')
 
   return `
   <div class="result card">
     <div><div class="imgbox"><img src="${src}" alt="document" />${regions}</div></div>
     <div class="engines">
-      <div>
-        <span class="badge b-${c.verdict}">${LABELS[c.verdict] || c.verdict}</span>
-        ${c.flagged ? '<strong> · flagged for review</strong>' : ''}
-        <div class="muted">${esc(c.flag_reasons.map(reasonLabel).join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
-        <div class="muted">${typeLabel(c)} · ${fmtTimings(c)} · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
+      <div class="verdict v-${c.verdict}">
+        <div class="verdict-main"><span class="verdict-title">${LABELS[c.verdict] || c.verdict}</span>${c.flagged ? '<span class="verdict-flag">Flagged for review</span>' : ''}</div>
+        ${c.flag_reasons.length || c.notes.length ? `<div class="chips">${c.flag_reasons.map((r) => `<span class="chip">${esc(reasonLabel(r))}</span>`).join('')}${c.notes.map((n) => `<span class="chip chip-note">${esc(noteLabel(n))}</span>`).join('')}</div>` : ''}
+        <div class="verdict-meta">${typeLabel(c)}${c.external_ref ? ' · ref ' + esc(c.external_ref) : ''} · ${when(c.created_at)}<br>${fmtTimings(c)}</div>
       </div>
       <div class="engine">
         <h3>1 · Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
@@ -288,7 +289,7 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
       <div class="decision-actions">
         <button type="button" class="btn-real" data-label="real">Save as Real</button>
         <button type="button" class="btn-fake" data-label="fake">Save as Fake</button>
-        ${onDeleted ? '<button type="button" class="danger" data-delete>Delete</button>' : ''}
+        ${onDeleted ? '<button type="button" class="ghost-danger" data-delete>Delete</button>' : ''}
       </div>
       <p class="muted" style="width:100%;margin:0">Saving adds this image to the training set with your label${r.training_sample_id ? ' (already in the set; saving updates its label)' : ''}.</p>
     </form>`
@@ -341,21 +342,38 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
 const docTypeOptions = () => '<option value="">Detect automatically (DocShield reads it)</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
 // The browser's file box forgets the old choice each time, so keep our own list: every pick adds to it.
 let picked = []
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 function renderPicked() {
   const list = $('#check-files-list')
   list.innerHTML = picked.map((p, i) =>
-    `<div class="file-row"><span>${esc(p.file.name)}</span><select data-i="${i}" class="file-type">${docTypeOptions()}</select>
-      <button type="button" class="link-btn" data-remove="${i}" title="Remove">✕</button></div>`).join('')
+    `<div class="file-row"><img class="file-thumb" src="${p.url}" alt="" />
+      <span><b>${esc(p.file.name)}</b><small class="muted">${fmtSize(p.file.size)}</small></span>
+      <label class="file-type-label">Type <select data-i="${i}" class="file-type">${docTypeOptions()}</select></label>
+      <button type="button" class="link-btn" data-remove="${i}" aria-label="Remove ${esc(p.file.name)}" title="Remove">✕</button></div>`).join('')
   $$('.file-type', list).forEach((s, i) => { s.value = picked[i].type })
+  $('#dropzone').classList.toggle('has-files', picked.length > 0)
 }
-$('#check-files').addEventListener('change', (e) => {
-  for (const f of e.target.files) {
+function addFiles(files) {
+  let skipped = 0
+  for (const f of files) {
+    if (!IMAGE_TYPES.includes(f.type)) { skipped++; continue }
     if (!picked.some((p) => p.file.name === f.name && p.file.size === f.size && p.file.lastModified === f.lastModified)) {
-      picked.push({ file: f, type: '' })
+      picked.push({ file: f, type: '', url: URL.createObjectURL(f) })
     }
   }
-  e.target.value = ''
   renderPicked()
+  if (skipped) $('#check-result').innerHTML = `<p class="err">${skipped} file${skipped > 1 ? 's were' : ' was'} skipped: only JPG, PNG and WebP images are accepted.</p>`
+}
+$('#check-files').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = '' })
+const dz = $('#dropzone')
+;['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('over') }))
+;['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('over') }))
+dz.addEventListener('drop', (e) => addFiles(e.dataTransfer.files))
+document.addEventListener('paste', (e) => {
+  if (!$('#tab-check').classList.contains('active')) return
+  const files = [...(e.clipboardData?.files || [])]
+  if (files.length) addFiles(files)
 })
 $('#check-files-list').addEventListener('change', (e) => {
   if (e.target.classList.contains('file-type')) picked[Number(e.target.dataset.i)].type = e.target.value
@@ -363,7 +381,8 @@ $('#check-files-list').addEventListener('change', (e) => {
 $('#check-files-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-remove]')
   if (!b) return
-  picked.splice(Number(b.dataset.remove), 1)
+  const [gone] = picked.splice(Number(b.dataset.remove), 1)
+  URL.revokeObjectURL(gone.url)
   renderPicked()
 })
 
@@ -422,8 +441,9 @@ $('#check-form').addEventListener('submit', async (e) => {
   const started = Date.now()
   const box = $('#check-result')
   const tick = () => {
-    box.innerHTML = `<p class="muted">Checking… ${Math.round((Date.now() - started) / 1000)} s
-      (the text and content check usually takes 25–40 s; the image, photo and QR checks run alongside it)</p>`
+    box.innerHTML = `<div class="card busy" role="status"><div class="busy-bar"><i></i></div>
+      <p><b>Checking… ${Math.round((Date.now() - started) / 1000)} s</b></p>
+      <p class="muted">The text and content check usually takes 25–40 s; the image, photo and QR checks run alongside it.</p></div>`
   }
   tick()
   const timer = setInterval(tick, 1000)
@@ -500,12 +520,15 @@ async function loadReview() {
   try {
     const { items, total } = await api(`/v1/checks${q}${q ? '&' : '?'}limit=100`)
     $('#review-list').innerHTML = items.length ? items.map((c) => `
-      <li data-id="${c.id}">
+      <li data-id="${c.id}" data-verdict="${c.verdict}" tabindex="0">
         <div><span class="badge b-${c.verdict}">${LABELS[c.verdict]}</span> <span class="badge b-${c.review.status}">${c.review.status}${c.review.label ? ': ' + c.review.label : ''}</span></div>
         <div>${esc(c.doc_type || 'type unknown')}${c.doc_type_hint ? '' : ' (auto)'} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${when(c.created_at)}</div>
       </li>`).join('') + `<li class="muted">${total} total</li>` : '<li class="muted">Nothing here.</li>'
-    $$('#review-list li[data-id]').forEach((li) => li.addEventListener('click', () => openReview(li.dataset.id)))
+    $$('#review-list li[data-id]').forEach((li) => {
+      li.addEventListener('click', () => openReview(li.dataset.id))
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openReview(li.dataset.id) } })
+    })
   } catch (err) { $('#review-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
 }
 

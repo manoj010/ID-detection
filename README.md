@@ -26,7 +26,7 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 ## Parts you work with
 
 - **API** (`/v1/...`, docs at `/docs`): send one image (`/v1/checks`) or a document plus a selfie (`/v1/checks/batch`), read results, list customers.
-- **Admin UI** (`/ui/`): run checks, review flagged ones, see customers, edit rules, change settings (DocShield address and so on) without touching files, manage profiles, start training. The header shows live online/offline lights for the database, DocShield and the models.
+- **Admin UI** (the home page, `http://localhost:8100`): run checks, review flagged ones, see customers, edit rules, change settings (DocShield address and so on) without touching files, manage profiles, start training. The header shows live online/offline lights for the database, DocShield and the models.
 - **Profiles**: one set of settings per use case. A KYC profile can need age 16 and 90% confidence while an insurance profile needs more or less, each with its own API key. See [docs/PROFILES.md](docs/PROFILES.md).
 - **Training**: staff decisions and admin uploads are kept as labelled images; an admin starts training from the UI, and a new model goes live only if it beats the active one.
 
@@ -74,7 +74,7 @@ docker compose logs api | grep "generated key"    # the API key, made on first s
 ```
 
 No `.env` needed: MySQL, the database, settings and an API key are all set up
-inside Docker. The API listens on port 8100 (UI at `/ui/`, API docs at `/docs`).
+inside Docker. The API listens on port 8100 (the page is at the root, API docs at `/docs`).
 DocShield defaults to LM Studio on the same machine. Details and overrides:
 [docs/DEPLOY.md](docs/DEPLOY.md).
 

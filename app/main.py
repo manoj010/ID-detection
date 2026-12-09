@@ -2,7 +2,6 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -49,14 +48,6 @@ for router in (checks.router, customers.router):
     app.include_router(router, dependencies=[Depends(require_key)])
 for router in (profile_routes.router, rules.router, settings_routes.router, data.router, training.router, models.router):
     app.include_router(router, dependencies=[Depends(admin_only)])
-app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
-
-
-@app.get("/", include_in_schema=False)
-def root():
-    return RedirectResponse("/ui/")
-
-
 @app.get("/health", tags=["health"])
 def health():
     s = get_settings()
@@ -80,3 +71,9 @@ def health():
         "doc_types": DOC_TYPES,
         "auth_required": bool(s.api_key),
     }
+
+
+# The admin UI is the home page (http://host:8100). /ui/ still works for old links.
+# Mounted last so the API routes, /docs and /health are matched first.
+app.mount("/ui", StaticFiles(directory=ROOT / "ui", html=True), name="ui")
+app.mount("/", StaticFiles(directory=ROOT / "ui", html=True), name="home")

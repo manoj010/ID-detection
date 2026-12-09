@@ -85,7 +85,7 @@ done
 echo
 [ -n "$health" ] || fail "The server did not answer in 3 minutes. See: docker compose logs api"
 
-printf '\nReady: http://localhost:%s/ui/\n' "$port"
+printf '\nReady: http://localhost:%s\n' "$port"
 echo "$health" | python3 -c "
 import sys, json
 h = json.load(sys.stdin)

@@ -92,7 +92,7 @@ for ($i = 0; $i -lt 90 -and -not $health; $i++) {
 Write-Host ''
 if (-not $health) { Fail "The server did not answer in 3 minutes. See: docker compose logs api" }
 
-Write-Host "`nReady: http://localhost:$port/ui/" -ForegroundColor Green
+Write-Host "`nReady: http://localhost:$port" -ForegroundColor Green
 Write-Host ("  database {0} · image check models {1} · text check {2}" -f $health.database, $health.docuguard.builtin_models,
     $(if (-not $health.docshield.enabled) { 'off' } elseif ($health.docshield.working) { 'online' } else { 'NOT answering (check the DocShield URL in Settings)' }))
 if ($health.auth_required) {

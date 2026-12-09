@@ -39,7 +39,7 @@ start, keeps it in the storage volume (same key after restarts) and prints it:
 docker compose logs api | grep "generated key"
 ```
 
-The UI (`http://<machine>:8100/ui/`) asks for it once. API calls send it as
+The UI (`http://<machine>:8100`) asks for it once. API calls send it as
 the `X-API-Key` header.
 
 **Useful commands**

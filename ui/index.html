@@ -4,9 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ID Verify</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232f5bea%27/%3E%3Cpath d=%27M9 17l5 5 9-11%27 fill=%27none%27 stroke=%27white%27 stroke-width=%273.5%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E" />
+  <meta name="color-scheme" content="light" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header>
     <h1>ID Verify</h1>
     <nav>
@@ -22,19 +25,22 @@
     <div class="status" id="health">…</div>
   </header>
 
-  <main>
+  <main id="main">
     <!-- CHECK -->
     <section id="tab-check" class="tab active">
       <form id="check-form" class="card">
+        <label class="dropzone" id="dropzone" for="check-files">
+          <input type="file" id="check-files" class="sr-only" accept="image/jpeg,image/png,image/webp" multiple />
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <strong>Drop images here, or click to choose</strong>
+          <span>JPG, PNG or WebP. You can add more one by one, or paste a screenshot. Send a citizenship and a selfie of the same person together to compare their faces.</span>
+        </label>
+        <div id="check-files-list" class="picked"></div>
         <div class="row-form">
-          <label>Images <input type="file" id="check-files" accept="image/jpeg,image/png,image/webp" multiple /></label>
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
           <label id="check-profile-label" hidden>Profile <select id="check-profile"></select></label>
-          <button type="submit">Run check</button>
+          <button type="submit" class="btn-lg">Run check</button>
         </div>
-        <p class="muted">Choose one image, or add several one after the other (use the ✕ to remove one) of the same person (for example a citizenship and a selfie or
-          passport-size photo). With several, the faces are compared and the match is shown.</p>
-        <div id="check-files-list"></div>
       </form>
       <div id="check-result"></div>
     </section>
