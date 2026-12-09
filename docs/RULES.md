@@ -1,13 +1,13 @@
 # Rules: your own instructions for the checks
 
-DocShield is a vision LLM, and left alone it can call a doctored card "real". Rules tell the
-checks what a genuine document must look like. Set them in the **Rules** tab or with the API
+The AI reader that checks a document's text and content can call a doctored card "real" if left
+alone. Rules tell the checks what a genuine document must look like. Set them in the **Rules** tab or with the API
 (`/v1/rules`, docs at `/docs`).
 
 | Kind | What it does | How reliable |
 |---|---|---|
-| **Instruction** (`prompt`) | Plain words added to what DocShield is asked: "names must be names", "the seal must be round". If the card breaks one, DocShield is told to answer *fake* and name the rule. | Guides a 7B model; it can still miss. |
-| **Field test** (`field`) | Runs in code on the values DocShield read off the card (name, numbers, dates, …). | Reliable: same input, same answer. |
+| **Text-based instruction** (`prompt`) | Plain words given to the AI reader: "names must be names", "the seal must be round". If the card breaks one, DocShield is told to answer *fake* and name the rule. | Guides a 7B model; it can still miss. |
+| **Field test** (`field`) | Runs in code on the values read off the card (name, numbers, dates, …). | Reliable: same input, same answer. |
 
 A failed field test adds an issue: **fail** → verdict `suspected_fake`, **warn** → `inconclusive`
 (a person looks), **note** → shown only. Every flagged check goes to staff review as before.
@@ -51,7 +51,7 @@ POST   /v1/rules                    create
 PATCH  /v1/rules/{id}               change, or {"enabled": false} to switch off
 DELETE /v1/rules/{id}               delete (defaults: 409)
 POST   /v1/rules/try                {"doc_type", "fields": {…}} → which field tests fail; saves nothing
-GET    /v1/rules/prompt-preview     the exact question DocShield gets for a document type
+GET    /v1/rules/prompt-preview     the exact question the AI reader gets for a document type
 ```
 
 ```
@@ -67,9 +67,15 @@ change applies to the next one.
 
 ## Confidence bars
 
-Each module has a minimum confidence, 80% by default. If DocShield or DocuGuard says *real*
-with less confidence than its bar, or the face detector is less sure than its bar that the
-document photo is a face, the check is **inconclusive** (flagged for review) instead of likely
+Each check has a minimum confidence, 80% by default:
+
+| Check (API name) | What it is |
+|---|---|
+| Text and content check (`docshield`) | the AI reader that reads the document and judges it |
+| Image forgery check (`docuguard`) | the image models that look for editing and tampering |
+| Photo check (`face`) | the detector that finds the holder's photo |
+
+If the first two say *real* with less confidence than their bar, or the photo check is less sure than its bar that it found the photo, the check is **inconclusive** (flagged for review) instead of likely
 real. A *fake* answer is always flagged, whatever its confidence. Set the bars in the Rules tab
 (top card) or with the API; switch a module's bar off to ignore it.
 
@@ -83,5 +89,5 @@ The issue shows as `low_confidence_<module>` in `rules.confidence.issues`.
 ## Limits
 
 - Regular expressions run on the first 300 characters of a value; only admins can set them.
-- DocShield can misread a card (it may put a number in a name field). That is why the name test
+- The AI reader can misread a card (it may put a number in a name field). That is why the name test
   is a *warn*: a person looks, instead of the card being called fake outright.

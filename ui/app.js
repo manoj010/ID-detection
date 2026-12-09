@@ -547,7 +547,7 @@ async function loadRules() {
         ? `<table><tr><th>On</th><th>Name</th><th>Applies to</th><th>${kind === 'prompt' ? 'Instruction' : 'Test'}</th><th>If it fails</th><th></th></tr>${rows.map(row).join('')}</table>`
         : '<p class="muted">None yet.</p>'}</div>`
     }
-    $('#rules-list').innerHTML = table('Instructions for DocShield', 'prompt') + table('Field tests', 'field')
+    $('#rules-list').innerHTML = table('Text-based instructions', 'prompt') + table('Field tests', 'field')
     $$('#rules-list [data-toggle]').forEach((c) => c.addEventListener('change', async () => {
       try { await api(`/v1/rules/${c.dataset.toggle}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: c.checked }) }) } catch (err) { alert(err.message) }
       loadRules()

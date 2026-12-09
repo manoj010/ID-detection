@@ -64,8 +64,8 @@
 
     <!-- RULES: what DocShield is told, and tests on the fields it reads -->
     <section id="tab-rules" class="tab">
-      <p class="muted">Rules steer every check. <b>Instructions</b> are added to what DocShield is asked (it follows them loosely).
-        <b>Field tests</b> run in code on the values DocShield read, so they are reliable: a failed test flags the check.</p>
+      <p class="muted">Rules steer every check. <b>Instructions</b> are given to the AI reader that checks the text and content (it follows them loosely).
+        <b>Field tests</b> run in code on the values read from the document, so they are reliable: a failed test flags the check.</p>
       <div class="card">
         <h2>Confidence needed to trust a "real" answer</h2>
         <p class="muted">If an engine says real but is less sure than this percentage, the check is not called likely real: it goes to staff review.</p>
@@ -75,7 +75,7 @@
       <form id="rule-form" class="card">
         <h2 id="rule-form-title">Add a rule</h2>
         <div class="row-form">
-          <label>Type <select name="kind"><option value="prompt">Instruction for DocShield</option><option value="field">Field test (in code)</option></select></label>
+          <label>Type <select name="kind"><option value="prompt">Text-based instruction (for the AI reader)</option><option value="field">Field test (in code)</option></select></label>
           <label>Name <input name="name" required maxlength="191" placeholder="e.g. Seal must be round" /></label>
           <label>Applies to <select name="doc_type" id="rule-doc-type"></select></label>
         </div>
@@ -98,13 +98,13 @@
       <div class="grid2">
         <div class="card">
           <h2>Try the field tests</h2>
-          <p class="muted">Type values as DocShield would read them (JSON). Nothing is saved.</p>
+          <p class="muted">Type values as they would be read from the document (JSON). Nothing is saved.</p>
           <textarea id="try-fields" rows="5">{"full_name_en": "Prabin Bhattarai", "other_numbers": ["01-000000000 (0000000000)"]}</textarea>
           <div class="row-form"><label>Document <select id="try-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="try-run">Run</button></div>
           <div id="try-out"></div>
         </div>
         <div class="card">
-          <h2>What DocShield is asked</h2>
+          <h2>What the AI reader is asked</h2>
           <div class="row-form"><label>Document <select id="preview-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="preview-run" class="secondary">Show</button></div>
           <pre id="preview-out" class="qr-text"></pre>
         </div>

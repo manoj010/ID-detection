@@ -158,9 +158,9 @@ def clean(data: dict) -> dict:
 
     if out["kind"] == "prompt":
         if not out["text"]:
-            raise ValueError("Write the instruction for DocShield.")
+            raise ValueError("Write the instruction for the AI reader.")
         if len(out["text"]) > 1000:
-            raise ValueError("Keep the instruction under 1000 characters; a long prompt slows DocShield down.")
+            raise ValueError("Keep the instruction under 1000 characters; a long prompt slows the check down.")
         out.update(field=None, op=None, pattern=None)
         return out
 

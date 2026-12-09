@@ -1,8 +1,8 @@
 """Minimum confidence per module. An engine that says "real" with less confidence than the bar
 (default 80%) does not make the check likely real: it is flagged for a person to look at.
 
-Modules: docshield (its confidence), docuguard (real/fake model confidence), face (how sure the
-detector is that the photo on the document is a face).
+Modules (the API keys keep the engine names): docshield = text and content check, docuguard = image
+forgery check, face = photo check (how sure the detector is that the photo on the document is a face).
 """
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from app.models import ConfidenceRule
 
 MODULES = {
-    "docshield": "DocShield confidence in its answer",
-    "docuguard": "DocuGuard real/fake model confidence",
-    "face": "Face detector confidence for the document photo",
+    "docshield": "Text and content check (reads the document and judges it)",
+    "docuguard": "Image forgery check (looks for editing and tampering)",
+    "face": "Photo check (finds the holder's photo)",
 }
 DEFAULT_MIN = 80.0
 
@@ -48,11 +48,11 @@ def check(bars: dict[str, float], docshield: dict | None, docuguard: dict | None
                            "detail": f"{what} is {shown}, below the {bar:g}% needed to trust it."})
 
     if "docshield" in bars and docshield and docshield.get("verdict") == "real":
-        low("docshield", docshield.get("confidence"), "DocShield's confidence that the document is real")
+        low("docshield", docshield.get("confidence"), "The text and content check's confidence that the document is real")
     if "docuguard" in bars and docuguard and docuguard.get("verdict") == "real":
         conf = (docuguard.get("binary") or {}).get("confidence")
-        low("docuguard", None if conf is None else conf * 100, "DocuGuard's confidence that the document is real")
+        low("docuguard", None if conf is None else conf * 100, "The image forgery check's confidence that the document is real")
     if "face" in bars and face and face.get("status") == "found":
         score = (face.get("photo") or {}).get("score")
-        low("face", None if score is None else score * 100, "The face detector's confidence in the document photo")
+        low("face", None if score is None else score * 100, "The photo check's confidence that it found the holder's photo")
     return {"issues": issues, "bars": bars, "seen": seen}
