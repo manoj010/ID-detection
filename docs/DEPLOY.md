@@ -1,5 +1,16 @@
 # Moving ID Verify to another computer and opening a port
 
+## 0. The quick way
+
+On the new computer: install Docker, unzip the [model pack](../model-pack/README.md) into the project folder, then run
+
+```
+.\setup.ps1        # Windows (PowerShell)
+./setup.sh         # Linux / macOS
+```
+
+It checks Docker, installs and verifies the models, creates `.env`, asks for the DocShield address, builds, starts, waits until the server answers and prints the page address and API key. Safe to run again. Options: `-NoStart` / `--no-start`, `-OpenAccess` / `--open-access`, `-DocShieldUrl` / `--docshield-url`. The sections below are what it does, step by step.
+
 ## 1. What to bring
 
 | Item | How |

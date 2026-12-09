@@ -38,6 +38,8 @@ storage/    uploads, training images, trained models (created on start, not in g
 
 ## Run
 
+**One step:** unzip the model pack into the project folder, then run `.\setup.ps1` (Windows) or `./setup.sh` (Linux/macOS). It does everything below and prints the address and API key.
+
 **Docker (recommended).** Get the model files first: unzip the [model pack](model-pack/README.md)
 into `model-pack/` and run `model-pack/install.ps1` (Windows) or `model-pack/install.sh`. Then:
 
