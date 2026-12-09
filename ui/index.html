@@ -27,12 +27,12 @@
     <section id="tab-check" class="tab active">
       <form id="check-form" class="card">
         <div class="row-form">
-          <label>Images <input type="file" id="check-files" accept="image/jpeg,image/png,image/webp" multiple required /></label>
+          <label>Images <input type="file" id="check-files" accept="image/jpeg,image/png,image/webp" multiple /></label>
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
           <label id="check-profile-label" hidden>Profile <select id="check-profile"></select></label>
           <button type="submit">Run check</button>
         </div>
-        <p class="muted">Choose one image, or several of the same person (for example a citizenship and a selfie or
+        <p class="muted">Choose one image, or add several one after the other (use the ✕ to remove one) of the same person (for example a citizenship and a selfie or
           passport-size photo). With several, the faces are compared and the match is shown.</p>
         <div id="check-files-list"></div>
       </form>

@@ -329,9 +329,32 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
 
 // ── Check tab ───────────────────────────────────────────────────────────
 const docTypeOptions = () => '<option value="">Detect automatically</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
+// The browser's file box forgets the old choice each time, so keep our own list: every pick adds to it.
+let picked = []
+function renderPicked() {
+  const list = $('#check-files-list')
+  list.innerHTML = picked.map((p, i) =>
+    `<div class="file-row"><span>${esc(p.file.name)}</span><select data-i="${i}" class="file-type">${docTypeOptions()}</select>
+      <button type="button" class="link-btn" data-remove="${i}" title="Remove">✕</button></div>`).join('')
+  $$('.file-type', list).forEach((s, i) => { s.value = picked[i].type })
+}
 $('#check-files').addEventListener('change', (e) => {
-  $('#check-files-list').innerHTML = [...e.target.files].map((f, i) =>
-    `<div class="file-row"><span>${esc(f.name)}</span><select data-i="${i}" class="file-type">${docTypeOptions()}</select></div>`).join('')
+  for (const f of e.target.files) {
+    if (!picked.some((p) => p.file.name === f.name && p.file.size === f.size && p.file.lastModified === f.lastModified)) {
+      picked.push({ file: f, type: '' })
+    }
+  }
+  e.target.value = ''
+  renderPicked()
+})
+$('#check-files-list').addEventListener('change', (e) => {
+  if (e.target.classList.contains('file-type')) picked[Number(e.target.dataset.i)].type = e.target.value
+})
+$('#check-files-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove]')
+  if (!b) return
+  picked.splice(Number(b.dataset.remove), 1)
+  renderPicked()
 })
 
 // Several images of one person: wait for every check, then show how well the faces match.
@@ -371,8 +394,12 @@ async function renderMatch(who) {
 
 $('#check-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const files = [...$('#check-files').files]
-  const types = $$('.file-type', e.target).map((s) => s.value)
+  const files = picked.map((p) => p.file)
+  const types = picked.map((p) => p.type)
+  if (!files.length) {
+    $('#check-result').innerHTML = '<p class="err">Choose at least one image.</p>'
+    return
+  }
   const fd = new FormData()
   fd.append('image', files[0])
   fd.append('doc_type', types[0] || '')
