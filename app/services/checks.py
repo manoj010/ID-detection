@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -121,32 +122,45 @@ def process_check(db: Session, check: Check) -> Check:
     image = storage.open_image(check.image_path)
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
+    timings: dict[str, int] = {}
 
-    docshield = docshield_error = None
-    if settings.docshield_enabled:
+    def timed(name, fn, *args):
+        t = time.monotonic()
         try:
-            docshield = engines.docshield.analyze(content, check.image_mime, image, hint)
-        except Exception as exc:  # an engine failure must not fail the check
-            log.warning("DocShield failed: %s", exc)
-            docshield_error = str(exc)
-    else:
-        notes.append("docshield_disabled")
+            return fn(*args)
+        finally:
+            timings[name] = int((time.monotonic() - t) * 1000)
 
-    docuguard = docuguard_error = None
-    if settings.docuguard_enabled:
-        try:
-            docuguard = engines.docuguard.run(image, hint, lookup_for(db))
-        except Exception as exc:
-            log.warning("DocuGuard failed: %s", exc)
-            docuguard_error = str(exc)
-    else:
-        notes.append("docuguard_disabled")
+    # DocShield (a remote LLM, 25-40 s) runs while the local engines work
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        ds_future = (pool.submit(timed, "docshield", engines.docshield.analyze, content, check.image_mime, image, hint)
+                     if settings.docshield_enabled else None)
+        if ds_future is None:
+            notes.append("docshield_disabled")
 
-    face = face_embedding = face_crop = None
-    if settings.face_enabled and engines.face is not None:
-        face, face_embedding, face_crop = faces.analyze(engines.face, image, hint)
-    else:
-        notes.append("face_disabled")
+        docuguard = docuguard_error = None
+        if settings.docuguard_enabled:
+            try:
+                docuguard = timed("docuguard", engines.docuguard.run, image, hint, lookup_for(db))
+            except Exception as exc:  # an engine failure must not fail the check
+                log.warning("DocuGuard failed: %s", exc)
+                docuguard_error = str(exc)
+        else:
+            notes.append("docuguard_disabled")
+
+        face = face_embedding = face_crop = None
+        if settings.face_enabled and engines.face is not None:
+            face, face_embedding, face_crop = timed("face", faces.analyze, engines.face, image, hint)
+        else:
+            notes.append("face_disabled")
+
+        docshield = docshield_error = None
+        if ds_future is not None:
+            try:
+                docshield = ds_future.result()
+            except Exception as exc:
+                log.warning("DocShield failed: %s", exc)
+                docshield_error = str(exc)
 
     ds_fields = (docshield or {}).get("fields")
     rules = {
@@ -175,6 +189,7 @@ def process_check(db: Session, check: Check) -> Check:
     check.face_crop_path = face_crop
     check.citizenship_no = rules["identity"]["citizenship_number"]
     check.duration_ms = int((time.monotonic() - started) * 1000)
+    check.timings = {**timings, "total": check.duration_ms}
     db.commit()
     return check
 
@@ -246,6 +261,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
         "status": check.status or "done",
         "callback": {"url": check.callback_url, "status": check.callback_status} if check.callback_url else None,
         "duration_ms": check.duration_ms,
+        "timings": check.timings,
         "review": {
             "status": check.review_status,
             "label": check.review_label,

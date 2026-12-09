@@ -54,6 +54,8 @@ class Check(Base):
     # Where to POST the result when a background check finishes
     callback_url: Mapped[str | None] = mapped_column(String(1024))
     callback_status: Mapped[str | None] = mapped_column(String(255))
+    # Milliseconds per stage: docshield, docuguard, face, total
+    timings: Mapped[dict | None] = mapped_column(JSON)
 
     review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     review_label: Mapped[str | None] = mapped_column(String(8))

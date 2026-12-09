@@ -57,6 +57,15 @@ async function loadHealth() {
 }
 
 // ── Result rendering (shared by Check and Review) ──────────────────────
+function fmtTimings(c) {
+  const t = c.timings
+  const sec = (ms) => `${(ms / 1000).toFixed(1)} s`
+  if (!t) return c.duration_ms != null ? sec(c.duration_ms) : ''
+  const names = { docshield: 'DocShield', docuguard: 'DocuGuard', face: 'Face' }
+  const parts = Object.keys(names).filter((k) => t[k] != null).map((k) => `${names[k]} ${sec(t[k])}`)
+  return `${sec(t.total ?? c.duration_ms)} total (${parts.join(' · ')})`
+}
+
 async function renderCheck(c) {
   const src = await imgUrl(c.image.url)
   const faceSrc = c.face_url ? await imgUrl(c.face_url) : ''
@@ -74,7 +83,7 @@ async function renderCheck(c) {
         <span class="badge b-${c.verdict}">${LABELS[c.verdict] || c.verdict}</span>
         ${c.flagged ? '<strong> · flagged for review</strong>' : ''}
         <div class="muted">${esc(c.flag_reasons.join(', '))} ${c.notes.length ? '· ' + esc(c.notes.join(', ')) : ''}</div>
-        <div class="muted">${esc(c.doc_type_hint || 'type auto-detected')} · ${c.duration_ms} ms · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
+        <div class="muted">${esc(c.doc_type_hint || 'type auto-detected')} · ${fmtTimings(c)} · ${when(c.created_at)} ${c.external_ref ? '· ref ' + esc(c.external_ref) : ''}</div>
       </div>
       <div class="engine">
         <h3>1 · DocShield ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
@@ -277,14 +286,27 @@ $('#check-form').addEventListener('submit', async (e) => {
   fd.append('source', 'ui')
   const btn = $('button', e.target)
   btn.disabled = true
-  $('#check-result').innerHTML = '<p class="muted">Running DocShield, then DocuGuard…</p>'
+  fd.append('mode', 'async')
+  const started = Date.now()
+  const box = $('#check-result')
+  const tick = () => {
+    box.innerHTML = `<p class="muted">Checking… ${Math.round((Date.now() - started) / 1000)} s
+      (DocShield usually takes 25–40 s; DocuGuard, face and QR run alongside it)</p>`
+  }
+  tick()
+  const timer = setInterval(tick, 1000)
   try {
-    const c = await api('/v1/checks', { method: 'POST', body: fd })
+    let c = await api('/v1/checks', { method: 'POST', body: fd })
+    while (c.status === 'processing') {
+      await new Promise((r) => setTimeout(r, 2000))
+      c = await api(`/v1/checks/${c.id}`)
+    }
+    clearInterval(timer)
     $('#check-result').innerHTML = `${await renderCheck(c)}<div id="check-decision"></div>`
     mountDecisionBox($('#check-decision'), c)
   } catch (err) {
     $('#check-result').innerHTML = `<p class="err">${esc(err.message)}</p>`
-  } finally { btn.disabled = false }
+  } finally { clearInterval(timer); btn.disabled = false }
 })
 
 // ── Review tab ──────────────────────────────────────────────────────────

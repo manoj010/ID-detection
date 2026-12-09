@@ -525,6 +525,21 @@ POST {"event": "check.completed", "check": {…same body as GET /v1/checks/{id}�
 - **New columns.** `checks.status` (processing / done / error),
   `callback_url`, `callback_status`.
 
+### Speed and stage timings
+
+DocShield (the vision LLM on LM Studio) takes 25–40 s per image, almost all of it spent writing
+its answer; the image size barely matters. DocuGuard (1–2 s), the face step (under 1 s, about 5 s
+on first load) and the QR reader run while DocShield works, so a check takes about as long as
+DocShield alone. Each check stores `timings` (milliseconds for `docshield`, `docuguard`, `face`
+and `total`; migration 0002) and the UI shows them under the verdict. The Check tab sends
+`mode=async` and polls, showing a seconds counter instead of a frozen spinner.
+
+DocShield gets faster only on the LM Studio side: full GPU offload, flash attention, keeping the
+model loaded (no idle unload or JIT reload) and a smaller context. A lighter quantisation (for
+example `DOCSHIELD_MODEL=docshield-7b@q4_k_s`) is quicker but must be re-checked for accuracy.
+Changing the prompt is not a lever: a shorter prompt made answers longer and flipped a real card
+to fake.
+
 ### Health
 
 `/health` used to report DocShield "online" when it could list models, even
