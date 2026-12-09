@@ -91,12 +91,14 @@ def _guidance(doc_type: str | None) -> str:
 
 
 # The description of the `fields` answer, shared with the text reader (app/engines/ocr.py)
+NAME_KEYS = ("full_name_en", "full_name_np", "father_name", "mother_name", "grandfather_name")
+
 FIELDS_PROMPT = (
     "fields: the values printed on the document, copied exactly. Use an empty string for anything "
     "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
     "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
     "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
-    "as printed (in English if printed in both scripts). citizenship_number is the citizenship certificate "
+    "as printed (in English if printed in both scripts). A name line that is blank, dashes or zeros (for example 0000000000) means the name is not printed: leave it empty, and never copy a name from another person's line (the grandfather's) or make one up. citizenship_number is the citizenship certificate "
     "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
     "a National ID or licence may also print it. grandfather_name, birth_place and foreign_passport_number are "
     "copied as printed. other_numbers lists every other number or ID printed that is not in a field above "
@@ -174,6 +176,9 @@ SCHEMA = {
 def normalize_fields(obj) -> dict:
     obj = obj if isinstance(obj, dict) else {}
     out = {k: str(obj.get(k) or "").strip() for k in FIELD_KEYS}
+    for key in NAME_KEYS:  # a "name" with no letters is a placeholder (0000000000, ---), not a name
+        if out.get(key) and not any(ch.isalpha() for ch in out[key]):
+            out[key] = ""
     for key in ("mrz_lines", "other_numbers"):
         lines = obj.get(key)
         out[key] = [str(x) for x in lines] if isinstance(lines, list) else []

@@ -185,11 +185,11 @@ function renderIdentity(idn, ref) {
     </div>`
 }
 
-const OCR_BADGE = { match: 'real', differ: 'fake', docshield_only: 'pending', ocr_only: 'pending' }
+const OCR_BADGE = { match: 'real', differ: 'fake', docshield_only: 'pending', ocr_only: 'pending', unconfirmed: 'pending' }
 function renderOcr(o) {
   if (!o) return ''
   if (o.status === 'error') return `<strong>Two readers compared</strong><p class="err">The text reader did not answer: ${esc(o.error)}</p>`
-  const label = { match: 'same', differ: 'differ', docshield_only: 'content check only', ocr_only: 'text reader only' }
+  const label = { match: 'same', differ: 'differ', docshield_only: 'content check only', ocr_only: 'text reader only', unconfirmed: 'not used (readers disagree)' }
   const rows = o.rows.map((r) => `<tr><td class="muted">${esc(FIELD_LABELS[r.field] || r.field)}</td><td>${esc(r.docshield)}</td><td>${esc(r.ocr)}</td>
     <td><span class="badge b-${OCR_BADGE[r.status]}">${label[r.status]}</span>${r.status === 'differ' ? ` <span class="muted">used: ${esc(r.used)}</span>` : ''}</td></tr>`).join('')
   return `<strong>Two readers compared</strong>${rows

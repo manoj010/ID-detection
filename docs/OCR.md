@@ -52,3 +52,7 @@ swap two large models in and out of memory, it is slower: keep both loaded, or u
 
 This is a second model reading the card, not a classic OCR engine. Both can be wrong in the same way, and when
 they agree it only means they agree. A classic engine (PaddleOCR, Tesseract) could be added as another reader.
+
+## Family names
+
+Father's, mother's and grandfather's names are the fields a small model invents when the line on the card is blank or zero-filled. A name with no letters is read as empty, and when the text reader is on these three are used only if both readers agree (otherwise they are left empty with a note).

@@ -20,6 +20,9 @@ NAMES = ("full_name_en", "full_name_np", "father_name", "mother_name", "grandfat
 OTHERS = ("gender", "nationality", "birth_place", "issuing_authority")
 COMPARED = (*AD_DATES, *BS_DATES, *NUMBERS, *NAMES, *OTHERS)
 SERIOUS = (*AD_DATES, *BS_DATES, *NUMBERS)  # a difference here is a warning
+# Family names are what a small model invents when the line is blank, so one reader alone is not enough:
+# they are kept only when both readers agree.
+CONFIRMED_ONLY = ("father_name", "mother_name", "grandfather_name")
 
 _FEMALE = {"f", "female", "महिला", "स्त्री"}
 _MALE = {"m", "male", "पुरुष", "पुरूष"}
@@ -108,6 +111,7 @@ def compare(ds_fields: dict | None, ocr_fields: dict | None, ocr_error: str | No
                 ctx[bs_key] = d
 
     merged: dict = {}
+    dropped: list[str] = []
     rows: list[dict] = []
     for key in b_all:
         if key in ("mrz_lines", "other_numbers"):
@@ -116,12 +120,16 @@ def compare(ds_fields: dict | None, ocr_fields: dict | None, ocr_error: str | No
             continue
         a, b = str(a_all.get(key) or "").strip(), str(b_all.get(key) or "").strip()
         value, source = _pick(key, a, b, prefer, ctx)
+        if key in CONFIRMED_ONLY and source != "both":
+            if a or b:
+                dropped.append(key)
+            value = ""
         merged[key] = value
         if key in COMPARED and (a or b):
-            status = "match" if a and b and source == "both" else "docshield_only" if a and not b else "ocr_only" if b and not a else "differ"
+            status = "unconfirmed" if key in dropped else "match" if a and b and source == "both" else "docshield_only" if a and not b else "ocr_only" if b and not a else "differ"
             rows.append({"field": key, "docshield": a, "ocr": b, "status": status, "used": value, "source": source})
 
-    differ = [r for r in rows if r["status"] == "differ"]
+    differ = [r for r in rows if r["status"] == "differ" and r["field"] not in dropped]
     serious = [r for r in differ if r["field"] in SERIOUS]
     minor = [r for r in differ if r["field"] not in SERIOUS]
     issues = []
@@ -131,4 +139,7 @@ def compare(ds_fields: dict | None, ocr_fields: dict | None, ocr_error: str | No
     if minor:
         issues.append({"code": "ocr_name_differs", "severity": "note",
                        "detail": "The two readers differ on " + ", ".join(r["field"] for r in minor) + "."})
+    if dropped:
+        issues.append({"code": "names_unconfirmed", "severity": "note",
+                       "detail": "Not used, because the two readers did not agree on them: " + ", ".join(dropped) + "."})
     return {"status": "compared", "rows": rows, "issues": issues, "merged": merged}

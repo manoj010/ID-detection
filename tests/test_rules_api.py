@@ -181,6 +181,9 @@ def test_bs_and_ad_must_match(client):
     assert "issue_bs_ad_match" in date_issues(client, {"issue_date_bs": "2079-07-16", "issue_date_ad": "2023-11-01"})
     # a B.S. date that cannot be read is not judged (the reader often misreads Devanagari digits)
     assert date_issues(client, {"date_of_birth_bs": "२०५६-९०-०४", "date_of_birth_ad": "2002-01-17"}) == {}
+    # a B.S. year outside the calendar (the reader wrote 1980 for 2043) cannot match the printed A.D. date
+    wrong = date_issues(client, {"date_of_birth_bs": "१९८० पौष २३", "date_of_birth_ad": "1986-07-27"})
+    assert "dob_bs_ad_match" in wrong and "1980" in wrong["dob_bs_ad_match"]["detail"]
 
 
 def test_minimum_age_at_issue(client):

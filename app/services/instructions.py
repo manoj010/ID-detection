@@ -299,6 +299,11 @@ def _date_issue(rule: Rule, fields: dict) -> str | None:
             from_bs = bs_text_to_ad(bs_text)
             if printed and from_bs and printed != from_bs:
                 return f"{base}: B.S. {bs_text} is {from_bs}, but the A.D. date printed is {printed}"
+            if printed and not from_bs:
+                year = _bs_year(bs_text)
+                # a year outside the calendar table (2000-2090) is wrong or misread; B.S. is A.D. + 56 or 57
+                if year and abs(year - 57 - printed.year) > 1:
+                    return f"{base}: B.S. year {year} is about A.D. {year - 57}, but the A.D. date printed is {printed} (the B.S. date may be misread)"
         return None
     if rule.op == "min_age_at_issue":
         dob, issued = resolved_date(fields, "date_of_birth"), resolved_date(fields, "issue_date")
@@ -307,6 +312,17 @@ def _date_issue(rule: Rule, fields: dict) -> str | None:
             if age < int(rule.pattern or 16):
                 return f"born {dob}, issued {issued}: the holder was {age}, minimum {int(rule.pattern or 16)}"
     return None
+
+
+def _bs_year(text: str) -> int | None:
+    """The 4-digit year in a printed B.S. date, when the date as a whole cannot be converted."""
+    from app.rules.bs_calendar import _digits
+    if bs_text_to_ad(text):
+        return None
+    years = [int(n) for n in re.findall(r"\d{4}", _digits(str(text or "")))]
+    from app.rules.bs_calendar import FIRST_YEAR, LAST_YEAR
+    # inside the table the date is just misread (month 90): not judged; outside it the year cannot be right
+    return years[0] if years and 1800 <= years[0] <= 2200 and not FIRST_YEAR <= years[0] <= LAST_YEAR else None
 
 
 def _iso(v):

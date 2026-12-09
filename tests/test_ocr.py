@@ -142,3 +142,21 @@ def test_settings_for_the_reader(client):
     assert got["ocr_enabled"]["value"] is False and got["ocr_prefer"]["options"] == ["ocr", "docshield"]
     assert client.put("/v1/settings", headers=CLIENT, json={"values": {"ocr_prefer": "nope"}}).status_code == 422
     assert client.post("/v1/settings/test-ocr", headers=CLIENT).json()["ok"] is True
+
+
+def test_family_names_are_kept_only_when_both_readers_agree():
+    ds = {"father_name": "Vijay Prasad", "mother_name": "Gauri Prasad", "grandfather_name": "Pratin Bhattrai", "full_name_en": "Prabin"}
+    ocr = {"father_name": "", "mother_name": "", "grandfather_name": "Bishnu Prasad Bhattrai", "full_name_en": "Prabin"}
+    out = compare(ds, ocr)
+    assert out["merged"]["father_name"] == "" and out["merged"]["mother_name"] == "" and out["merged"]["grandfather_name"] == ""
+    assert out["merged"]["full_name_en"] == "Prabin"
+    assert {r["field"]: r["status"] for r in out["rows"]}["father_name"] == "unconfirmed"
+    assert [i["code"] for i in out["issues"]] == ["names_unconfirmed"]
+    agreed = compare({"father_name": "Ram Sharma"}, {"father_name": "Sharma Ram"})
+    assert agreed["merged"]["father_name"] == "Ram Sharma" and agreed["issues"] == []
+
+
+def test_a_placeholder_name_is_read_as_empty():
+    from app.engines.docshield import normalize_fields
+    out = normalize_fields({"father_name": "01-0000000000 (0000000000)", "mother_name": "---", "full_name_en": "Ram"})
+    assert out["father_name"] == "" and out["mother_name"] == "" and out["full_name_en"] == "Ram"
