@@ -116,3 +116,9 @@ form.dirty .set-bar { background: #fff8e6; border-top-color: #f0d78c; }
 .danger-zone .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
 button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 button.danger:disabled { opacity: .45; cursor: not-allowed; }
+
+.file-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid #eee; }
+.file-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.faces { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
+.faces figure { margin: 0; text-align: center; }
+.faces figcaption { font-size: 12px; color: #666; }

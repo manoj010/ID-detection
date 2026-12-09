@@ -243,6 +243,19 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
     return out, issues
 
 
+def match_percent(sim: float, s) -> int:
+    """A 0-100 score for a face similarity (cosine, -1..1), to read at a glance. It is not a probability:
+    the similarity is stretched so the settings' bands line up: 'clearly different' ends at 35,
+    'same person' starts at 80, and 0.7 or more is 100."""
+    points = [(0.0, 0.0), (s.face_different_threshold, 35.0), (s.face_match_threshold, 80.0), (0.7, 100.0)]
+    if sim <= 0:
+        return 0
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if sim <= x1:
+            return round(y0 + (y1 - y0) * (sim - x0) / (x1 - x0))
+    return 100
+
+
 def judge_face(sim: float, age_gap: float | None, data_clash: bool, s) -> tuple[str, dict | None]:
     """Classify a face similarity between two documents of one customer.
 

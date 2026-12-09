@@ -24,11 +24,15 @@
   <main>
     <!-- CHECK -->
     <section id="tab-check" class="tab active">
-      <form id="check-form" class="card row-form">
-        <label>Document image <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required /></label>
-        <label>Document type <select name="doc_type" class="doc-types"><option value="">Detect automatically</option></select></label>
-        <label>External ref <input name="external_ref" placeholder="optional, e.g. KYC id" /></label>
-        <button type="submit">Run check</button>
+      <form id="check-form" class="card">
+        <div class="row-form">
+          <label>Images <input type="file" id="check-files" accept="image/jpeg,image/png,image/webp" multiple required /></label>
+          <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
+          <button type="submit">Run check</button>
+        </div>
+        <p class="muted">Choose one image, or several of the same person (for example a citizenship and a selfie or
+          passport-size photo). With several, the faces are compared and the match is shown.</p>
+        <div id="check-files-list"></div>
       </form>
       <div id="check-result"></div>
     </section>

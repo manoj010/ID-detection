@@ -303,9 +303,54 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
 }
 
 // ── Check tab ───────────────────────────────────────────────────────────
+const docTypeOptions = () => '<option value="">Detect automatically</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
+$('#check-files').addEventListener('change', (e) => {
+  $('#check-files-list').innerHTML = [...e.target.files].map((f, i) =>
+    `<div class="file-row"><span>${esc(f.name)}</span><select data-i="${i}" class="file-type">${docTypeOptions()}</select></div>`).join('')
+})
+
+// Several images of one person: wait for every check, then show how well the faces match.
+async function runBatch(form, files, types) {
+  const fd = new FormData()
+  files.forEach((f) => fd.append('images', f))
+  types.forEach((t) => fd.append('doc_types', t))
+  fd.append('external_ref', new FormData(form).get('external_ref') || '')
+  fd.append('source', 'ui')
+  const sent = await api('/v1/checks/batch', { method: 'POST', body: fd })
+  let checks = sent.checks
+  while (checks.some((c) => c.status === 'processing')) {
+    await new Promise((r) => setTimeout(r, 2000))
+    checks = await Promise.all(checks.map((c) => api(`/v1/checks/${c.id}`)))
+  }
+  const who = await api(`/v1/customers/${encodeURIComponent(sent.external_ref)}`)
+  const cards = await Promise.all(checks.map(async (c) => `<div class="card">${await renderCheck(c)}</div>`))
+  return `${await renderMatch(who)}${cards.join('')}`
+}
+
+const MATCH_WORD = { match: 'Same person', unsure: 'Not sure, look yourself', different: 'Looks like different people' }
+async function renderMatch(who) {
+  const docs = who.documents
+  const label = (id) => esc(docs.find((d) => d.check_id === id)?.doc_type || 'document')
+  const faces = await Promise.all(docs.map((d) => (d.face_url ? imgUrl(d.face_url) : '')))
+  const rows = who.face_pairs.map((p) => `<tr><td>${label(p.a)} ↔ ${label(p.b)}</td>
+    <td><span class="badge b-${p.status === 'match' ? 'real' : p.status === 'unsure' ? 'pending' : 'fake'}">${p.percent}% match</span></td>
+    <td class="muted">similarity ${p.similarity.toFixed(2)}</td><td>${MATCH_WORD[p.status]}</td></tr>`).join('')
+  return `<div class="card"><h2>Same person?</h2>
+    <div class="faces">${docs.map((d, i) => `<figure>${faces[i] ? `<img class="face-crop" src="${faces[i]}" alt="" />` : '<span class="muted">no face found</span>'}
+      <figcaption>${esc(d.doc_type || 'document')}</figcaption></figure>`).join('')}</div>
+    ${rows ? `<table>${rows}</table>` : '<p class="muted">At least two images with a face are needed to compare.</p>'}
+    <p class="muted">The percentage is a reading aid, not a probability: 80% or more is the "same person" band
+      (similarity 0.35), under 35% is "clearly different" (0.12). Photos taken years apart score lower.</p></div>`
+}
+
 $('#check-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const fd = new FormData(e.target)
+  const files = [...$('#check-files').files]
+  const types = $$('.file-type', e.target).map((s) => s.value)
+  const fd = new FormData()
+  fd.append('image', files[0])
+  fd.append('doc_type', types[0] || '')
+  fd.append('external_ref', new FormData(e.target).get('external_ref') || '')
   fd.append('source', 'ui')
   const btn = $('button', e.target)
   btn.disabled = true
@@ -319,6 +364,10 @@ $('#check-form').addEventListener('submit', async (e) => {
   tick()
   const timer = setInterval(tick, 1000)
   try {
+    if (files.length > 1) {
+      $('#check-result').innerHTML = await runBatch(e.target, files, types)
+      return
+    }
     let c = await api('/v1/checks', { method: 'POST', body: fd })
     while (c.status === 'processing') {
       await new Promise((r) => setTimeout(r, 2000))

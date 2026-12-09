@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import Check
 from app.rules import identity as rules
@@ -58,4 +59,15 @@ def get_customer(ref: str, db: Session = Depends(get_db)):
 
     # Face similarity between every pair of documents (null where a document has no face)
     matrix = [[None if a is None or b is None else round(float(np.dot(a, b)), 3) for b in embs] for a in embs]
-    return {"external_ref": ref, "documents": docs, "face_similarity": matrix}
+    s = get_settings()
+    pairs = []
+    for i in range(len(embs)):
+        for j in range(i + 1, len(embs)):
+            if matrix[i][j] is None:
+                continue
+            sim = matrix[i][j]
+            pairs.append({"a": docs[i]["check_id"], "b": docs[j]["check_id"], "similarity": sim,
+                          "percent": rules.match_percent(sim, s),
+                          "status": "match" if sim >= s.face_match_threshold
+                          else "different" if sim < s.face_different_threshold else "unsure"})
+    return {"external_ref": ref, "documents": docs, "face_similarity": matrix, "face_pairs": pairs}

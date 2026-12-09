@@ -106,3 +106,22 @@ being used for two people.
   photo. Its contents are shown as read; their format is not documented yet.
 - A National ID front has no citizenship number. Its link to the back comes
   only from the QR code.
+
+## Sending several images at once (document + selfie)
+
+In the **Check** tab, choose more than one image (hold Ctrl or Shift in the file
+picker) and set each one's type: for example `citizenship_front` and `selfie`.
+Leave the **External ref** empty and one is made up (`person-1a2b3c4d`), or type
+your own. The images are checked one after another, documents first and plain
+photos last, then a **Same person?** panel shows each face and, for every pair,
+a match percentage and the raw InsightFace similarity.
+
+- `selfie` and `passport_photo` are plain photos: only the face is checked (no
+  forgery or text checks). They are "likely real" only when their face matches
+  another image of the same ref; sent alone they stay "needs review".
+- The percentage is a reading aid, not a probability. The bands follow the
+  settings: 80% and above = similarity 0.35 or more (same person), 35% and below =
+  under 0.12 (clearly different). Photos taken years apart score lower.
+- API: `POST /v1/checks/batch` with repeated `images` and `doc_types` fields
+  (1-10 images). It answers 202 with the ref and the check ids; read the result
+  from `GET /v1/customers/{ref}` (`face_pairs` has `similarity`, `percent`, `status`).

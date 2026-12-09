@@ -21,7 +21,9 @@ from app.engines.face import DetectedFace, similarity
 log = logging.getLogger(__name__)
 
 # Document sides that carry the holder's photo
-PHOTO_TYPES = {"citizenship_front", "national_id_front", "passport", "drivers_license_front"}
+# A plain photo of the person (no document around it): only the face is checked
+PHOTO_ONLY_TYPES = {"selfie", "passport_photo"}
+PHOTO_TYPES = {"citizenship_front", "national_id_front", "passport", "drivers_license_front"} | PHOTO_ONLY_TYPES
 # Types that also print a small second (ghost) photo of the holder
 GHOST_TYPES = {"national_id_front", "passport"}
 MIN_FACE_PX = 40
@@ -78,8 +80,10 @@ def analyze(engine, image: Image.Image, doc_type: str | None) -> tuple[dict, byt
     result["faces_found"] = len(faces)
     if not faces:
         if expected:
-            result["issues"].append(_issue("face_not_found", "note",
-                                           "No face was found, but this document type carries a photo."))
+            only = doc_type in PHOTO_ONLY_TYPES
+            result["issues"].append(_issue("face_not_found", "warn" if only else "note",
+                                           "No face was found in this photo." if only
+                                           else "No face was found, but this document type carries a photo."))
         return result, None, None
 
     photo = faces[0]
@@ -90,7 +94,10 @@ def analyze(engine, image: Image.Image, doc_type: str | None) -> tuple[dict, byt
         result["issues"].append(_issue("face_too_small", "note",
                                        f"The photo is {round(photo.width)} px wide; comparisons will be weak."))
 
-    if len(faces) > 1:
+    if len(faces) > 1 and doc_type in PHOTO_ONLY_TYPES:
+        result["issues"].append(_issue("several_faces", "note",
+                                       f"{len(faces)} faces in this photo; the largest one is used."))
+    elif len(faces) > 1:
         ghost = faces[1]
         sim = similarity(photo.embedding, ghost.embedding)
         checked = doc_type in GHOST_TYPES

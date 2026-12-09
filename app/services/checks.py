@@ -26,6 +26,7 @@ DOC_TYPES = [
     "citizenship_front", "citizenship_back",
     "national_id_front", "national_id_back",
     "passport",
+    "selfie", "passport_photo",
     "drivers_license_front", "drivers_license_back",
     "other",
 ]
@@ -102,6 +103,12 @@ def combine(docshield: dict | None, docshield_error: str | None,
         notes.append(f"docuguard_not_trained_for:{docuguard.get('judged_as')}")
 
     ran = [r for r in (docshield, docuguard) if r]
+    if rules.get("photo_only"):
+        # a plain photo has no document to judge: it passes when its face matches another document of the person
+        docs = (rules.get("identity") or {}).get("documents") or []
+        ran = [True] if any(((d.get("face") or {}).get("status") == "match") for d in docs) else []
+        if not ran and "face_not_found" not in warnings:
+            notes.append("no_face_match_yet")
     if fake:
         verdict = "suspected_fake"
     elif docshield_error or docuguard_error or warnings or not ran:
@@ -147,6 +154,7 @@ def process_check(db: Session, check: Check) -> Check:
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
     timings: dict[str, int] = {}
+    photo_only = hint in faces.PHOTO_ONLY_TYPES  # a selfie or passport-size photo: only the face is checked
     prompt_rules = instructions.prompt_instructions(db, hint)
     field_tests = instructions.active_rules(db, hint, "field")
 
@@ -160,18 +168,22 @@ def process_check(db: Session, check: Check) -> Check:
     # DocShield (a remote LLM, 25-40 s) and the text reader run while the local engines work
     with ThreadPoolExecutor(max_workers=2) as pool:
         ocr_future = None
-        if settings.ocr_enabled:
+        if photo_only:
+            notes.append("photo_only")
+        elif settings.ocr_enabled:
             if engines.ocr is not None and engines.ocr.configured:
                 ocr_future = pool.submit(timed, "ocr", engines.ocr.read, content, check.image_mime, image, hint)
             else:
                 notes.append("ocr_not_configured")
         ds_future = (pool.submit(timed, "docshield", engines.docshield.analyze, content, check.image_mime, image, hint, prompt_rules)
-                     if settings.docshield_enabled else None)
-        if ds_future is None:
+                     if settings.docshield_enabled and not photo_only else None)
+        if ds_future is None and not photo_only:
             notes.append("docshield_disabled")
 
         docuguard = docuguard_error = None
-        if settings.docuguard_enabled:
+        if photo_only:
+            pass
+        elif settings.docuguard_enabled:
             try:
                 docuguard = timed("docuguard", engines.docuguard.run, image, hint, lookup_for(db))
             except Exception as exc:  # an engine failure must not fail the check
@@ -220,7 +232,8 @@ def process_check(db: Session, check: Check) -> Check:
         "fields": field_result,
         "instructions": [r["name"] for r in prompt_rules],
         "face": face,
-        "qr": qr.read(image, hint, fields),
+        "qr": None if photo_only else qr.read(image, hint, fields),
+        "photo_only": photo_only,
         "ocr": ocr_result and {k: v for k, v in ocr_result.items() if k != "merged"},
     }
     rules["identity"] = identity.check(db, ref=ref, fields=fields, doc_type=hint,

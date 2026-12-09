@@ -1,3 +1,4 @@
+import uuid
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -11,6 +12,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import Check, TrainingSample
 from app.services import checks as svc
+from app.services import faces as faces_svc
 from app.services import worker
 
 router = APIRouter(prefix="/v1/checks", tags=["checks"])
@@ -61,6 +63,36 @@ def create_check(
     if check.callback_url:
         worker.submit_callback(check.id)
     return svc.serialize(check)
+
+
+@router.post("/batch", status_code=202)
+def create_batch(
+    images: list[UploadFile] = File(..., description="Several images of one person, e.g. a citizenship and a selfie"),
+    doc_types: list[str] = Form(default=[], description="One per image, in the same order (empty = detect)"),
+    external_ref: Optional[str] = Form(None, description="Same person = same ref. Made up when left empty."),
+    source: Literal["api", "ui"] = Form("api"),
+    db: Session = Depends(get_db),
+):
+    """Send several images of one person at once. They are checked one after another under one ref
+    (documents first, plain photos last, so each photo is compared with the documents), and
+    GET /v1/customers/{ref} then gives the face match between every pair."""
+    if not 1 <= len(images) <= 10:
+        raise HTTPException(422, "Send between 1 and 10 images.")
+    types = list(doc_types) + [""] * (len(images) - len(doc_types))
+    ref = (external_ref or "").strip()[:191] or f"person-{uuid.uuid4().hex[:8]}"
+    items = [(read_upload(img), t) for img, t in zip(images, types)]
+    items.sort(key=lambda it: it[1] in faces_svc.PHOTO_ONLY_TYPES)  # stable: photos last
+    created = []
+    try:
+        for content, t in items:
+            created.append(svc.create_check(db, content=content, doc_type=t, external_ref=ref, source=source))
+    except storage.InvalidImage as exc:
+        for c in created:  # nothing half-sent
+            db.delete(c)
+        db.commit()
+        raise HTTPException(422, str(exc))
+    worker.submit_many([c.id for c in created])
+    return {"external_ref": ref, "checks": [svc.serialize(c) for c in created]}
 
 
 @router.get("")

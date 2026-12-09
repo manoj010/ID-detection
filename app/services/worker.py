@@ -61,6 +61,17 @@ def submit(check_id: str) -> None:
     fut.add_done_callback(lambda f: _futures.discard(f))
 
 
+def submit_many(check_ids: list[str]) -> None:
+    """Run these checks one after another, in this order (a batch: each sees the ones before it)."""
+    def run_all():
+        for cid in check_ids:
+            _run(cid)
+    fut = _pool().submit(run_all)
+    with _guard:
+        _futures.add(fut)
+    fut.add_done_callback(lambda f: _futures.discard(f))
+
+
 def submit_callback(check_id: str) -> None:
     """Send the callback for an already finished (synchronous) check without blocking the request."""
     fut = _pool().submit(_callback_only, check_id)
