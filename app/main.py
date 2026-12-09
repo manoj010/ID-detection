@@ -69,6 +69,7 @@ def health():
         "database": db_ok,
         "docshield": {"enabled": s.docshield_enabled, "model": s.docshield_model,
                       "reachable": engines.docshield.ping(), **engines.docshield.health()},
+        "ocr": {"enabled": s.ocr_enabled, "model": s.ocr_model, "configured": bool(engines.ocr and engines.ocr.configured)},
         "docuguard": {"enabled": s.docuguard_enabled, "builtin_models": len(builtin["builtin_found"]),
                       "device": builtin["device"]},
         "face": {"enabled": s.face_enabled, **(engines.face.status() if engines.face else {"loaded": False})},

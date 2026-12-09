@@ -9,7 +9,7 @@ const REASONS = {
   docshield_fake: 'text/content check says fake', docuguard_fake: 'image forgery check says fake',
   docshield_unavailable: 'text/content check unavailable', docuguard_unavailable: 'image forgery check unavailable',
   low_confidence_docshield: 'text/content check not sure enough', low_confidence_docuguard: 'image forgery check not sure enough',
-  low_confidence_face: 'photo check not sure enough', duplicate_image: 'same image sent before',
+  low_confidence_face: 'photo check not sure enough', ocr_mismatch: 'the two text readers disagree', ocr_unavailable: 'text reader unavailable', duplicate_image: 'same image sent before',
 }
 const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
@@ -69,7 +69,7 @@ function fmtTimings(c) {
   const t = c.timings
   const sec = (ms) => `${(ms / 1000).toFixed(1)} s`
   if (!t) return c.duration_ms != null ? sec(c.duration_ms) : ''
-  const names = { docshield: 'Text check', docuguard: 'Image check', face: 'Photo check' }
+  const names = { docshield: 'Text check', ocr: 'Text reader', docuguard: 'Image check', face: 'Photo check' }
   const parts = Object.keys(names).filter((k) => t[k] != null).map((k) => `${names[k]} ${sec(t[k])}`)
   return `${sec(t.total ?? c.duration_ms)} total (${parts.join(' · ')})`
 }
@@ -184,6 +184,18 @@ function renderIdentity(idn, ref) {
     </div>`
 }
 
+const OCR_BADGE = { match: 'real', differ: 'fake', docshield_only: 'pending', ocr_only: 'pending' }
+function renderOcr(o) {
+  if (!o) return ''
+  if (o.status === 'error') return `<strong>Two readers compared</strong><p class="err">The text reader did not answer: ${esc(o.error)}</p>`
+  const label = { match: 'same', differ: 'differ', docshield_only: 'content check only', ocr_only: 'text reader only' }
+  const rows = o.rows.map((r) => `<tr><td class="muted">${esc(FIELD_LABELS[r.field] || r.field)}</td><td>${esc(r.docshield)}</td><td>${esc(r.ocr)}</td>
+    <td><span class="badge b-${OCR_BADGE[r.status]}">${label[r.status]}</span>${r.status === 'differ' ? ` <span class="muted">used: ${esc(r.used)}</span>` : ''}</td></tr>`).join('')
+  return `<strong>Two readers compared</strong>${rows
+    ? `<table><tr><th></th><th>Content check</th><th>Text reader</th><th></th></tr>${rows}</table>`
+    : '<p class="muted">Neither reader found these fields.</p>'}`
+}
+
 function renderRules(rules, fields) {
   if (!rules) return ''
   const dup = rules.duplicates || { matches: [] }
@@ -211,6 +223,7 @@ function renderRules(rules, fields) {
            ${Object.entries(rules.qr.numbers_in_qr || {}).map(([k, ok]) => `· ${ok ? '✓' : '✗'} ${k.replace('_', ' ')} in QR`).join(' ')}</p>
            <pre class="qr-text">${esc(rules.qr.text)}</pre>`
         : `<p class="muted">${rules.qr.status === 'unavailable' ? 'QR reader not installed.' : 'Could not be read from this photo; a closer, sharper photo of the back is needed.'}</p>`}` : ''}
+      ${renderOcr(rules.ocr)}
       ${shown.length ? `<strong>Read from the document</strong><table>${shown.map(([k, l]) => `<tr><td class="muted">${l}</td><td>${esc(fields[k])}</td></tr>`).join('')}</table>` : ''}
     </div>`
 }
@@ -626,7 +639,9 @@ async function loadSettings() {
     const groups = [...new Set(items.map((i) => i.group))]
     const field = (i) => {
       const id = `set-${i.key}`
-      const input = i.type === 'bool'
+      const input = i.type === 'choice'
+        ? `<select id="${id}" name="${i.key}">${i.options.map((o) => `<option value="${o}" ${i.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+        : i.type === 'bool'
         ? `<select id="${id}" name="${i.key}"><option value="true" ${i.value ? 'selected' : ''}>On</option><option value="false" ${i.value ? '' : 'selected'}>Off</option></select>`
         : i.type === 'secret'
           ? `<input id="${id}" name="${i.key}" type="password" autocomplete="new-password" placeholder="${i.is_set ? '•••••••• saved (type to replace)' : 'not set'}" />`
@@ -635,20 +650,23 @@ async function loadSettings() {
         <span class="muted">${i.from_web ? `<span class="badge b-reviewed">set here</span> <a href="#" data-reset="${i.key}">Use .env value</a>` : 'from .env'}${i.help ? ' · ' + esc(i.help) : ''}</span></div>`
     }
     form.innerHTML = groups.map((g) => `<h2>${esc(g)}</h2>${items.filter((i) => i.group === g).map(field).join('')}
-      ${g.startsWith('Text and content') ? '<div class="row-form"><button type="button" class="secondary" id="set-test">Test the connection</button><span id="set-test-out" class="muted"></span></div>' : ''}`).join('') +
+      ${g.startsWith('Text and content') ? '<div class="row-form"><button type="button" class="secondary" id="set-test">Test the connection</button><span id="set-test-out" class="muted"></span></div>' : ''}
+      ${g.startsWith('Text reader') ? '<div class="row-form"><button type="button" class="secondary" id="set-test-ocr">Test the connection</button><span id="set-test-ocr-out" class="muted"></span></div>' : ''}`).join('') +
       '<div class="row-form"><button type="submit">Save settings</button><span id="set-msg" class="muted"></span></div>'
     $$('#settings-form [data-reset]').forEach((a) => a.addEventListener('click', async (e) => {
       e.preventDefault()
       try { await api(`/v1/settings/${a.dataset.reset}`, { method: 'DELETE' }); loadSettings(); loadHealth() } catch (err) { $('#set-msg').textContent = err.message }
     }))
-    $('#set-test')?.addEventListener('click', async () => {
-      const out = $('#set-test-out')
+    const wireTest = (btn, outSel, path) => $(btn)?.addEventListener('click', async () => {
+      const out = $(outSel)
       out.textContent = ' Testing… (save first to test new values)'
       try {
-        const r = await api('/v1/settings/test-docshield', { method: 'POST' })
+        const r = await api(path, { method: 'POST' })
         out.innerHTML = r.ok ? ` <span class="badge b-real">working</span> answered in ${r.latency_ms} ms` : ` <span class="badge b-fake">failed</span> ${esc(r.error || '')}`
       } catch (err) { out.textContent = err.message }
     })
+    wireTest('#set-test', '#set-test-out', '/v1/settings/test-docshield')
+    wireTest('#set-test-ocr', '#set-test-ocr-out', '/v1/settings/test-ocr')
   } catch (err) { form.innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
 

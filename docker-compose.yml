@@ -44,6 +44,11 @@ services:
       DOCSHIELD_API_KEY: ${DOCSHIELD_API_KEY:-}
       DOCSHIELD_MODEL: ${DOCSHIELD_MODEL:-docshield-7b}
       DOCSHIELD_TIMEOUT: ${DOCSHIELD_TIMEOUT:-120}
+      # Text reader: a second vision model whose fields are compared with DocShield's (empty URL/key = DocShield's)
+      OCR_ENABLED: ${OCR_ENABLED:-false}
+      OCR_BASE_URL: ${OCR_BASE_URL:-}
+      OCR_API_KEY: ${OCR_API_KEY:-}
+      OCR_MODEL: ${OCR_MODEL:-}
       DOCUGUARD_ENABLED: ${DOCUGUARD_ENABLED:-true}
       MIN_ACTIVATE_VAL_ACC: ${MIN_ACTIVATE_VAL_ACC:-0.8}
       MIN_ACTIVATE_SAMPLES: ${MIN_ACTIVATE_SAMPLES:-20}

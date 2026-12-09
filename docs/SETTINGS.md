@@ -5,6 +5,7 @@ The **Settings** tab replaces editing `.env` for the options that can change whi
 | Group | What you can change |
 |---|---|
 | Text and content check (DocShield) | on/off, server URL, API key, model name, auth header and scheme, temperature, timeout, structured output, how often the status bar tests it. **Test the connection** sends a tiny real request with the saved values. |
+| Text reader (second reader / OCR) | on/off, its own server URL, key and model name (see [OCR.md](OCR.md)), which reader wins a disagreement, timeout, structured output |
 | Image forgery check (DocuGuard) | on/off |
 | Photo check (faces) | on/off, the "same person" and "different person" similarity bars |
 | Other | duplicate-image distance, largest upload, bars for a trained model to go live |
@@ -23,4 +24,4 @@ there), so set `API_KEY` on any server that is reachable from a network. The Doc
 the database in plain text, like it was in `.env`.
 
 API: `GET /v1/settings`, `PUT /v1/settings` with `{"values": {"docshield_base_url": "https://..."}}`,
-`DELETE /v1/settings/{name}` (back to `.env`), `POST /v1/settings/test-docshield`.
+`DELETE /v1/settings/{name}` (back to `.env`), `POST /v1/settings/test-docshield`, `POST /v1/settings/test-ocr`.

@@ -90,6 +90,22 @@ def _guidance(doc_type: str | None) -> str:
     return " ".join(x for x in (base + side, SIDE_GUIDANCE.get(doc_type, "")) if x).strip()
 
 
+# The description of the `fields` answer, shared with the text reader (app/engines/ocr.py)
+FIELDS_PROMPT = (
+    "fields: the values printed on the document, copied exactly. Use an empty string for anything "
+    "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
+    "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
+    "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
+    "as printed (in English if printed in both scripts). citizenship_number is the citizenship certificate "
+    "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
+    "a National ID or licence may also print it. grandfather_name, birth_place and foreign_passport_number are "
+    "copied as printed. other_numbers lists every other number or ID printed that is not in a field above "
+    "(for example the parents' or ancestors' citizenship numbers), exactly as printed, zeros included. "
+    "mrz_lines lists the machine-readable lines "
+    "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
+)
+
+
 def _rules_block(instructions: list[dict] | None) -> str:
     """The admin-set prompt rules (app.services.instructions), numbered."""
     items = [str(i.get("text") if isinstance(i, dict) else i).strip() for i in instructions or []]
@@ -114,17 +130,7 @@ def _user_prompt(w: int, h: int, doc_type: str | None = None, instructions: list
         "real_indicators (list of reasons it looks real), fake_indicators (list of reasons it looks fake), "
         "suspicious_regions (the specific areas that look fake or manipulated; each with label, reason, and bounding box "
         "x1, y1, x2, y2 in PIXEL coordinates of the image). Use an empty list if no area looks fake. "
-        "Also return fields: the values printed on the document, copied exactly. Use an empty string for anything "
-        "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
-        "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
-        "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
-        "as printed (in English if printed in both scripts). citizenship_number is the citizenship certificate "
-        "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
-        "a National ID or licence may also print it. grandfather_name, birth_place and foreign_passport_number are "
-        "copied as printed. other_numbers lists every other number or ID printed that is not in a field above "
-        "(for example the parents' or ancestors' citizenship numbers), exactly as printed, zeros included. "
-        "mrz_lines lists the machine-readable lines "
-        "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
+        "Also return " + FIELDS_PROMPT
     )
 
 

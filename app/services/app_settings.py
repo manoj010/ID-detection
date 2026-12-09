@@ -30,6 +30,13 @@ EDITABLE: dict[str, tuple[str, str, str, str]] = {
     "docshield_timeout": ("Text and content check (DocShield)", "Timeout (seconds)", "float", "How long to wait for an answer (it usually takes 25-40 s)."),
     "docshield_structured": ("Text and content check (DocShield)", "Structured output", "bool", "Ask for a JSON schema answer. Turn off if the server rejects it."),
     "docshield_probe_seconds": ("Text and content check (DocShield)", "Health test every (seconds)", "int", "How often the status bar sends a real test request."),
+    "ocr_enabled": ("Text reader (second reader / OCR)", "Use the text reader", "bool", "A second vision model (for example a Qwen VL) reads the card's text next to DocShield. The two are compared field by field; disagreements go to review."),
+    "ocr_base_url": ("Text reader (second reader / OCR)", "Server URL", "url", "Leave empty to use the DocShield server (LM Studio can serve both models)."),
+    "ocr_api_key": ("Text reader (second reader / OCR)", "API key / token", "secret", "Leave blank to keep the saved one; with none saved, the DocShield key is used."),
+    "ocr_model": ("Text reader (second reader / OCR)", "Model name", "str", "As LM Studio shows it. Must be a vision model, e.g. a Qwen VL."),
+    "ocr_prefer": ("Text reader (second reader / OCR)", "When they disagree, use the value from", "choice:ocr,docshield", "The text reader (ocr) or DocShield. A date that is not a real B.S. date, or does not match the A.D. date, always loses."),
+    "ocr_timeout": ("Text reader (second reader / OCR)", "Timeout (seconds)", "float", ""),
+    "ocr_structured": ("Text reader (second reader / OCR)", "Structured output", "bool", "Ask for a JSON schema answer. Turn off if the server rejects it."),
     "docuguard_enabled": ("Image forgery check (DocuGuard)", "Use this check", "bool", ""),
     "face_enabled": ("Photo check (faces)", "Use this check", "bool", ""),
     "face_match_threshold": ("Photo check (faces)", "Same person at or above (similarity)", "float", "0 to 1. Cosine similarity of two photos."),
@@ -65,6 +72,11 @@ def coerce(key: str, raw):
         if str(raw).strip().lower() in ("false", "0", "no", "off"):
             return False
         raise ValueError("must be on or off")
+    if kind.startswith("choice:"):
+        options = kind.split(":", 1)[1].split(",")
+        if str(raw).strip() not in options:
+            raise ValueError("must be one of: " + ", ".join(options))
+        return str(raw).strip()
     if kind in ("str", "secret"):
         return str(raw).strip()
     if kind == "url":
@@ -84,7 +96,7 @@ def coerce(key: str, raw):
         raise ValueError("must be between 0 and 64")
     if key in ("min_activate_val_acc",) and not 0 <= num <= 1:
         raise ValueError("must be between 0 and 1")
-    if num < 0 or (key in ("docshield_timeout", "max_upload_mb") and num <= 0):
+    if num < 0 or (key in ("docshield_timeout", "ocr_timeout", "max_upload_mb") and num <= 0):
         raise ValueError("must be greater than 0")
     return num
 
@@ -115,7 +127,8 @@ def listing(db: Session) -> dict:
     for key, (group, label, kind, help_) in EDITABLE.items():
         value, default = getattr(s, key), env_defaults()[key]
         items.append({
-            "key": key, "group": group, "label": label, "type": kind, "help": help_,
+            "key": key, "group": group, "label": label, "type": "choice" if kind.startswith("choice:") else kind, "help": help_,
+            "options": kind.split(":", 1)[1].split(",") if kind.startswith("choice:") else None,
             "value": "" if key in SECRETS else value,
             "is_set": bool(value) if key in SECRETS else None,
             "default": "" if key in SECRETS else default,

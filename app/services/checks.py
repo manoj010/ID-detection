@@ -16,7 +16,7 @@ from app.engines import get_engines
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import confidence, duplicates, faces, identity, instructions, qr
+from app.services import confidence, duplicates, faces, identity, instructions, ocr_compare, qr
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake" and "docuguard" not in unsure:
         reasons.append("docuguard_fake")
-    issues = [i for key in ("fields", "face", "qr", "identity", "confidence") for i in (rules.get(key) or {}).get("issues", [])]
+    issues = [i for key in ("fields", "face", "qr", "identity", "confidence", "ocr") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -135,8 +135,14 @@ def process_check(db: Session, check: Check) -> Check:
         finally:
             timings[name] = int((time.monotonic() - t) * 1000)
 
-    # DocShield (a remote LLM, 25-40 s) runs while the local engines work
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    # DocShield (a remote LLM, 25-40 s) and the text reader run while the local engines work
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ocr_future = None
+        if settings.ocr_enabled:
+            if engines.ocr is not None and engines.ocr.configured:
+                ocr_future = pool.submit(timed, "ocr", engines.ocr.read, content, check.image_mime, image, hint)
+            else:
+                notes.append("ocr_not_configured")
         ds_future = (pool.submit(timed, "docshield", engines.docshield.analyze, content, check.image_mime, image, hint, prompt_rules)
                      if settings.docshield_enabled else None)
         if ds_future is None:
@@ -166,19 +172,35 @@ def process_check(db: Session, check: Check) -> Check:
                 log.warning("DocShield failed: %s", exc)
                 docshield_error = str(exc)
 
+        ocr = ocr_error = None
+        if ocr_future is not None:
+            try:
+                ocr = ocr_future.result()
+            except Exception as exc:
+                log.warning("Text reader failed: %s", exc)
+                ocr_error = str(exc)
+
     ds_fields = (docshield or {}).get("fields")
-    field_result = field_rules.check(ds_fields, hint) if docshield else None
+    # Both readers: compare them, and use the merged fields for the rules. Otherwise DocShield's alone.
+    ocr_result = None
+    if ocr_future is not None:
+        ocr_result = ocr_compare.compare(ds_fields, (ocr or {}).get("fields"), ocr_error, settings.ocr_prefer)
+    fields = (ocr_result or {}).get("merged") or ds_fields
+    if ocr_result and ocr_result["status"] == "compared" and not docshield:
+        notes.append("fields_from_text_reader_only")
+    field_result = field_rules.check(fields, hint) if fields is not None else None
     if field_result:
-        field_result["issues"] += instructions.check_fields(field_tests, ds_fields)
+        field_result["issues"] += instructions.check_fields(field_tests, fields)
     rules = {
         "duplicates": duplicates.find(db, phash=check.phash, sha256=check.image_sha256, external_ref=ref,
                                       max_distance=settings.duplicate_max_distance, exclude_id=check.id),
         "fields": field_result,
         "instructions": [r["name"] for r in prompt_rules],
         "face": face,
-        "qr": qr.read(image, hint, ds_fields),
+        "qr": qr.read(image, hint, fields),
+        "ocr": ocr_result and {k: v for k, v in ocr_result.items() if k != "merged"},
     }
-    rules["identity"] = identity.check(db, ref=ref, fields=ds_fields, doc_type=hint,
+    rules["identity"] = identity.check(db, ref=ref, fields=fields, doc_type=hint,
                                        embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
                                        qr=rules["qr"], exclude_id=check.id)
     rules["confidence"] = confidence.check(confidence.thresholds(db), docshield, docuguard, face)

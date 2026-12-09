@@ -41,6 +41,17 @@ class Settings(BaseSettings):
     # /health sends a tiny real request to DocShield at most this often
     docshield_probe_seconds: int = 300
 
+    # Text reader (OCR): a second vision model that only transcribes the document, e.g. a Qwen VL on LM Studio.
+    # Its fields are compared with DocShield's. Empty URL / key = use DocShield's.
+    ocr_enabled: bool = False
+    ocr_base_url: str = ""
+    ocr_api_key: str = ""
+    ocr_model: str = ""
+    ocr_timeout: float = 120.0
+    ocr_structured: bool = True
+    # When the two readers disagree on a field: "ocr" or "docshield"
+    ocr_prefer: str = "ocr"
+
     docuguard_enabled: bool = True
 
     # A trained model goes live on its own only if it clears these bars and beats the active one.

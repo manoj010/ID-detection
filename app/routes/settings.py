@@ -45,6 +45,15 @@ def reset_setting(key: str, db: Session = Depends(get_db)):
     return svc.listing(db)
 
 
+@router.post("/test-ocr")
+def test_ocr():
+    """Send a tiny real request to the text reader with the saved settings."""
+    ocr = get_engines().ocr
+    if ocr is None:
+        raise HTTPException(404, "No text reader in this build")
+    return ocr.probe()
+
+
 @router.post("/test-docshield")
 def test_docshield():
     """Send a tiny real request to the text and content check with the saved settings."""

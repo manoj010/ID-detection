@@ -75,6 +75,26 @@ class FakeDocuGuard:
         return "No DocuGuard model files found in x (test fake)."
 
 
+class FakeOcr:
+    """The text reader. By default it reads the same fields as the fake DocShield."""
+    configured = True
+
+    def __init__(self):
+        self.fields = {"full_name_en": "Ram Sharma"}
+        self.error = None
+        self.calls = 0
+
+    def read(self, content, mime, img, doc_type=None):
+        self.calls += 1
+        if self.error:
+            raise RuntimeError(self.error)
+        from app.engines.docshield import normalize_fields
+        return {"fields": normalize_fields(self.fields), "model": "fake-reader", "seen_size": [1, 1]}
+
+    def probe(self):
+        return {"ok": True, "error": None, "latency_ms": 1}
+
+
 def fake_face(bbox=(10, 2, 50, 38), score=0.9, seed=1):
     import numpy as np
     from app.engines.face import DetectedFace
@@ -104,7 +124,7 @@ class FakeFace:
 
 @pytest.fixture
 def engines():
-    e = Engines(FakeDocShield(), FakeDocuGuard(), FakeFace())
+    e = Engines(FakeDocShield(), FakeDocuGuard(), FakeFace(), FakeOcr())
     set_engines(e)
     yield e
     set_engines(None)

@@ -17,6 +17,7 @@ uploads become training data, and an admin starts training from the UI.
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Moving to another computer and opening a port |
 | [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Design decisions and the full API |
 | [docs/CUSTOMERS.md](docs/CUSTOMERS.md) | How staff use the Customers view |
+| [docs/OCR.md](docs/OCR.md) | The text reader: a second model that reads the card, compared with DocShield |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Changing the DocShield URL and other options from the Settings tab |
 | [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
 | [model-pack/README.md](model-pack/README.md) | The model files (DocuGuard, InsightFace, DocShield): where to get them and where they go |
