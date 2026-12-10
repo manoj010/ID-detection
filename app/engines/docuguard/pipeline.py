@@ -133,7 +133,7 @@ class DocuGuardEngine:
             entries = sorted(p.name + ("/" if p.is_dir() else "") for p in d.iterdir() if p.name != "README.md")
             seen = "it contains: " + ", ".join(entries[:10]) if entries else "it is empty"
         return (
-            f"No DocuGuard model files found in {d} ({seen}). Copy the 8 .pth files listed in "
+            f"No image check model files found in {d} ({seen}). Copy the 8 .pth files listed in "
             "models/README.md directly into the project's models/ folder (not a subfolder), then restart."
         )
 

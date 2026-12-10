@@ -243,11 +243,14 @@ def compare_fields(a: dict, a_type: str | None, b: dict, b_type: str | None) -> 
     return out, issues
 
 
-def match_percent(sim: float, s) -> int:
-    """A 0-100 score for a face similarity (cosine, -1..1), to read at a glance. It is not a probability:
-    the similarity is stretched so the settings' bands line up: 'clearly different' ends at 35,
-    'same person' starts at 80, and 0.7 or more is 100."""
-    points = [(0.0, 0.0), (s.face_different_threshold, 35.0), (s.face_match_threshold, 80.0), (0.7, 100.0)]
+# (similarity, percent): "clearly different" ends at 35%, "same person" starts at 80% with the default
+# limits, 0.7 or more is 100%. Fixed, so a limit typed as a % means the same on every screen (ui/app.js too).
+PERCENT_POINTS = ((0.0, 0.0), (0.12, 35.0), (0.35, 80.0), (0.7, 100.0))
+
+
+def match_percent(sim: float) -> int:
+    """A 0-100 score for a face similarity (cosine, -1..1), to read at a glance. It is not a probability."""
+    points = PERCENT_POINTS
     if sim <= 0:
         return 0
     for (x0, y0), (x1, y1) in zip(points, points[1:]):

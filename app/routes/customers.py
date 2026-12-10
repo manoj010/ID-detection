@@ -78,7 +78,7 @@ def get_customer(ref: str, profile: Optional[str] = None, db: Session = Depends(
                 continue
             sim = matrix[i][j]
             pairs.append({"a": docs[i]["check_id"], "b": docs[j]["check_id"], "similarity": sim,
-                          "percent": rules.match_percent(sim, s),
+                          "percent": rules.match_percent(sim),
                           "status": "match" if sim >= s.face_match_threshold
                           else "different" if sim < s.face_different_threshold else "unsure"})
     return {"external_ref": ref, "profile": prof.slug, "documents": docs, "face_similarity": matrix, "face_pairs": pairs}

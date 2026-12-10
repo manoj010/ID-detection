@@ -121,7 +121,7 @@ def resume_unfinished() -> int:
 
 
 def _run(check_id: str) -> None:
-    from app.services.checks import process_check, serialize
+    from app.services.checks import PROGRESS, process_check, serialize
 
     with session_factory()() as db:
         check = db.get(Check, check_id)
@@ -142,6 +142,7 @@ def _run(check_id: str) -> None:
             except Exception as exc:
                 log.exception("Check %s failed", check_id)
                 db.rollback()
+                PROGRESS.pop(check_id, None)
                 check = db.get(Check, check_id)
                 check.status, check.verdict, check.flagged = "error", "inconclusive", True
                 check.flag_reasons = ["processing_failed"]

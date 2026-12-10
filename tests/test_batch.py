@@ -20,9 +20,9 @@ def customer(client, ref="p1"):
 
 def test_percent_follows_the_bands():
     s = SimpleNamespace(face_different_threshold=0.12, face_match_threshold=0.35)
-    assert match_percent(-0.2, s) == 0 and match_percent(0.0, s) == 0
-    assert match_percent(0.12, s) == 35 and match_percent(0.35, s) == 80 and match_percent(0.9, s) == 100
-    assert match_percent(0.1, s) < match_percent(0.2, s) < match_percent(0.5, s)
+    assert match_percent(-0.2) == 0 and match_percent(0.0) == 0
+    assert match_percent(0.12) == 35 and match_percent(0.35) == 80 and match_percent(0.9) == 100
+    assert match_percent(0.1) < match_percent(0.2) < match_percent(0.5)
 
 
 def test_same_person_on_document_and_selfie_matches_and_passes(client, engines):

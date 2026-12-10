@@ -47,7 +47,7 @@ def test_docshield_free_text_answer():
 def test_docshield_errors():
     with pytest.raises(DocShieldError, match="500"):
         make_client(lambda r: httpx.Response(500, text="boom")).analyze(b"x", "image/png", Image.new("RGB", (5, 5)))
-    with pytest.raises(DocShieldError, match="not configured"):
+    with pytest.raises(DocShieldError, match="not set up"):
         DocShieldClient(Settings(docshield_base_url="")).analyze(b"x", "image/png", Image.new("RGB", (5, 5)))
 
 
@@ -87,7 +87,7 @@ def test_missing_models_message_says_what_is_there(tmp_path):
 
 
 def test_docshield_401_explains_the_key():
-    with pytest.raises(DocShieldError, match="DOCSHIELD_API_KEY"):
+    with pytest.raises(DocShieldError, match="API key in Settings"):
         make_client(lambda r: httpx.Response(401, json={"error": "token required"})).analyze(
             b"x", "image/png", Image.new("RGB", (5, 5)))
 

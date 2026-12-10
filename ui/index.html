@@ -87,31 +87,6 @@
       </div>
       <div class="row-form"><button type="button" id="rule-new">+ Add a rule</button> <button type="button" class="secondary" id="rules-reset">Restore default rules</button><span id="rules-reset-msg" class="muted"></span></div>
       <div id="rules-list"></div>
-      <dialog id="rule-dialog">
-      <form id="rule-form">
-        <h2 id="rule-form-title">Add a rule</h2>
-        <div class="row-form">
-          <label>Type <select name="kind"><option value="prompt">Text-based instruction (for the AI reader)</option><option value="field">Field test (in code)</option></select></label>
-          <label>Name <input name="name" required maxlength="191" placeholder="e.g. Seal must be round" /></label>
-          <label>Applies to <select name="doc_type" id="rule-doc-type"></select></label>
-        </div>
-        <label><span id="rule-text-label">Instruction</span>
-          <textarea name="text" rows="3" maxlength="1000" placeholder="Plain words, e.g. The name must be written next to the label Full Name."></textarea></label>
-        <div class="row-form field-only">
-          <label>Field(s) <input name="field" list="rule-fields" placeholder="full_name_en or * for all" /></label>
-          <label>Test <select name="op" id="rule-op"></select></label>
-          <label>Value <input name="pattern" placeholder="regular expression / number" /></label>
-          <label>If it fails <select name="severity"><option value="fail">Flag as suspected fake</option><option value="warn">Needs a person to look</option><option value="note">Note only</option></select></label>
-        </div>
-        <datalist id="rule-fields"></datalist>
-        <p class="muted" id="rule-op-help"></p>
-        <div class="row-form">
-          <button type="submit" id="rule-save">Add rule</button>
-          <button type="button" class="secondary" id="rule-cancel">Cancel</button>
-          <span id="rule-msg" class="muted"></span>
-        </div>
-      </form>
-      </dialog>
       <div class="grid2">
         <div class="card">
           <h2>Try the field tests</h2>
@@ -188,7 +163,7 @@
         folders still come from <code>.env</code> / Docker.</p>
       <form id="settings-form"></form>
       <section class="card danger-zone" id="danger-zone">
-        <h2>⚠️ Danger zone: delete all data</h2>
+        <h2>Danger zone: delete all data</h2>
         <p class="muted">Start over. This permanently deletes every check, customer, training sample, training run and trained model, and
           their files (uploaded documents, face crops, training images). It keeps the built-in models, <code>.env</code> and, unless you tick
           the box, your rules, confidence bars and settings. It cannot be undone.</p>
@@ -206,6 +181,33 @@
     <section id="tab-models" class="tab">
       <div id="models"></div>
     </section>
+
+    <!-- outside the tabs: the Rules and Profiles tabs both open it -->
+      <dialog id="rule-dialog">
+      <form id="rule-form">
+        <h2 id="rule-form-title">Add a rule</h2>
+        <div class="row-form">
+          <label>Type <select name="kind"><option value="prompt">Text-based instruction (for the AI reader)</option><option value="field">Field test (in code)</option></select></label>
+          <label>Name <input name="name" required maxlength="191" placeholder="e.g. Seal must be round" /></label>
+          <label>Applies to <select name="doc_type" id="rule-doc-type"></select></label>
+        </div>
+        <label><span id="rule-text-label">Instruction</span>
+          <textarea name="text" rows="3" maxlength="1000" placeholder="Plain words, e.g. The name must be written next to the label Full Name."></textarea></label>
+        <div class="row-form field-only">
+          <label>Field(s) <input name="field" list="rule-fields" placeholder="full_name_en or * for all" /></label>
+          <label>Test <select name="op" id="rule-op"></select></label>
+          <label>Value <input name="pattern" placeholder="regular expression / number" /></label>
+          <label>If it fails <select name="severity"><option value="fail">Flag as suspected fake</option><option value="warn">Needs a person to look</option><option value="note">Note only</option></select></label>
+        </div>
+        <datalist id="rule-fields"></datalist>
+        <p class="muted" id="rule-op-help"></p>
+        <div class="row-form">
+          <button type="submit" id="rule-save">Add rule</button>
+          <button type="button" class="secondary" id="rule-cancel">Cancel</button>
+          <span id="rule-msg" class="muted"></span>
+        </div>
+      </form>
+      </dialog>
   </main>
 
   <script src="app.js" type="module"></script>

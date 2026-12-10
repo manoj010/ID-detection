@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     docshield_auth_scheme: str = "Bearer"
     docshield_model: str = "docshield-7b"
     docshield_temperature: float = 0.2
-    docshield_timeout: float = 120.0
+    docshield_timeout: float = 300.0
     docshield_structured: bool = True
     # /health sends a tiny real request to DocShield at most this often
     docshield_probe_seconds: int = 300

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app import storage
 from app.config import get_settings
 from app.engines import get_engines
+from app.engines.docshield import drop_unprinted
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Profile, Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
@@ -159,7 +160,7 @@ def doc_type_result(used, source, type_info, docuguard, fields, photo_only) -> d
             out["guess"] = type_info.get("guess")
             if type_info.get("guess") != "other":  # a clear "something else" needs no alarm; a shaky guess does
                 out["issues"].append({"code": "doc_type_uncertain", "severity": "warn",
-                                      "detail": f"DocShield could not tell the type (best guess {type_info.get('guess')}, "
+                                      "detail": f"The text check could not tell the type (best guess {type_info.get('guess')}, "
                                                  f"{type_info.get('confidence')}% sure). Choose the type when you review it."})
     if not photo_only:
         out["issues"] += doctype.crosscheck(used, source, fields)
@@ -167,6 +168,10 @@ def doc_type_result(used, source, type_info, docuguard, fields, photo_only) -> d
     if guess:
         out["docuguard_guess"] = guess
     return out
+
+
+# Which stages of a running check are finished, for the progress display. In memory: one server process.
+PROGRESS: dict[str, dict] = {}
 
 
 def process_check(db: Session, check: Check) -> Check:
@@ -181,12 +186,15 @@ def process_check(db: Session, check: Check) -> Check:
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
     timings: dict[str, int] = {}
+    progress = PROGRESS[check.id] = {"steps": [], "done": []}
     # No type given: DocShield names it first (a short question), so every later step knows what it is judging
     type_info = None
     if not hint and settings.docshield_enabled and getattr(engines.docshield, "configured", False):
+        progress["steps"] = ["type"]
         t0 = time.monotonic()
         type_info = doctype.detect(lambda: engines.docshield.classify(content, check.image_mime, image))
         timings["type"] = int((time.monotonic() - t0) * 1000)
+        progress["done"].append("type")
         if type_info and type_info.get("adopted"):
             hint = type_info["type"]
     source = "given" if check.doc_type_hint else (type_info or {}).get("source", "unknown")
@@ -200,6 +208,13 @@ def process_check(db: Session, check: Check) -> Check:
             return fn(*args)
         finally:
             timings[name] = int((time.monotonic() - t) * 1000)
+            progress["done"].append(name)
+
+    runs = {"docshield": settings.docshield_enabled and not photo_only,
+            "ocr": settings.ocr_enabled and not photo_only and engines.ocr is not None and engines.ocr.configured,
+            "docuguard": settings.docuguard_enabled and not photo_only,
+            "face": settings.face_enabled and engines.face is not None}
+    progress["steps"] = progress["steps"] + [k for k, on in runs.items() if on] + ["rules"]
 
     # DocShield (a remote LLM, 25-40 s) and the text reader run while the local engines work
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -251,6 +266,8 @@ def process_check(db: Session, check: Check) -> Check:
                 ocr_error = str(exc)
 
     fix_regions(docshield, face, check.width, check.height)
+    for reading in (docshield, ocr):
+        drop_unprinted((reading or {}).get("fields"), hint)
     ds_fields = (docshield or {}).get("fields")
     # Both readers: compare them, and use the merged fields for the rules. Otherwise DocShield's alone.
     ocr_result = None
@@ -297,6 +314,7 @@ def process_check(db: Session, check: Check) -> Check:
     check.duration_ms = int((time.monotonic() - started) * 1000)
     check.timings = {**timings, "total": check.duration_ms}
     db.commit()
+    PROGRESS.pop(check.id, None)
     return check
 
 
@@ -367,6 +385,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
                   "sha256": check.image_sha256, "url": f"/v1/checks/{check.id}/image"},
         "face_url": f"/v1/checks/{check.id}/face" if check.face_crop_path else None,
         "status": check.status or "done",
+        "progress": PROGRESS.get(check.id) if check.status == "processing" else None,
         "callback": {"url": check.callback_url, "status": check.callback_status} if check.callback_url else None,
         "duration_ms": check.duration_ms,
         "timings": check.timings,

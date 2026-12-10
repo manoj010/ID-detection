@@ -14,7 +14,7 @@ const REASONS = {
 }
 const reasonLabel = (r) => REASONS[r] || r.replace(/_/g, ' ')
 // Notes are short codes, some with a value after a colon (docuguard_not_trained_for:national_id_front)
-const noteLabel = (n) => n.replace(/^docuguard_not_trained_for:(.+)$/, 'no trained image model for $1 yet').replace(/_/g, ' ')
+const noteLabel = (n) => n.replace(/^docshield_/, 'text_check_').replace(/^docuguard_disabled/, 'image_check_disabled').replace(/^docuguard_not_trained_for:(.+)$/, 'no trained image model for $1 yet').replace(/_/g, ' ')
 const LABELS = { likely_real: 'Likely real', suspected_fake: 'Suspected fake', inconclusive: 'Inconclusive', processing: 'Processing…' }
 let DOC_TYPES = []
 let PROFILES = []
@@ -54,13 +54,80 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   loaders[b.dataset.tab]?.()
 }))
 
+// A document type as words and as a coloured tag. Front and back of a document share its colour.
+const typeName = (d) => {
+  if (!d) return 'All documents'
+  const [, base, side] = d.match(/^(.*?)(?:_(front|back))?$/)
+  const words = base.replace(/_/g, ' ').replace(/\bid\b/, 'ID')
+  return words.charAt(0).toUpperCase() + words.slice(1) + (side ? ` · ${side}` : '')
+}
+const tag = (d) => `<span class="tag tag-${esc((d || 'all').replace(/_(front|back)$/, ''))}">${d ? esc(typeName(d)) : 'All'}</span>`
+const typeOption = (d, selected) => `<option value="${esc(d)}"${selected ? ' selected' : ''}>${esc(typeName(d))}</option>`
+
+// Face similarity (cosine) is shown and typed as a match %. Same fixed scale as match_percent in app/rules/identity.py.
+const SIM_POINTS = [[0, 0], [0.12, 35], [0.35, 80], [0.7, 100]]
+const scale = (v, from, to) => {
+  if (v <= 0) return 0
+  for (let i = 1; i < SIM_POINTS.length; i++) {
+    const a = SIM_POINTS[i - 1], b = SIM_POINTS[i]
+    if (v <= b[from]) return a[to] + (b[to] - a[to]) * (v - a[from]) / (b[from] - a[from])
+  }
+  return SIM_POINTS[SIM_POINTS.length - 1][to]
+}
+const simPct = (sim) => Math.round(scale(Number(sim), 0, 1))
+const pctSim = (p) => Number(scale(Number(p), 1, 0).toFixed(4))
+const matchText = (sim) => `${Math.round(simPct(sim))}% match`
+const suffixed = (input) => `<span class="suffix">${input}<i>%</i></span>`
+const SIM_SETTINGS = ['face_match_threshold', 'face_match_threshold_aged', 'face_different_threshold']
+
+// Messages (including ones saved with older checks) name the engines: show what they do instead
+const generic = (s) => String(s ?? '').replace(/DocShield/gi, 'text check').replace(/DocuGuard/gi, 'image check')
+
+// ── Progress while a check runs ──
+const STEPS = { type: 'Identifying the document', docshield: 'Reading and checking the text', ocr: 'Reading the text a second time',
+  docuguard: 'Checking the image for editing', face: 'Checking the photo', rules: 'Applying the rules' }
+function showProgress(box, previews) {
+  box.innerHTML = `<div class="card progress-card">
+    <div class="scan"><img alt="" /></div>
+    <div><h2 class="progress-title" role="status">Uploading…</h2><ol class="steps"></ol><p class="muted small progress-time"></p></div></div>`
+  const started = Date.now()
+  const time = () => { $('.progress-time', box).textContent = `${Math.round((Date.now() - started) / 1000)} s · a check usually takes under a minute or two` }
+  time()
+  const timer = setInterval(time, 1000)
+  const list = $('.steps', box)
+  let shown = -1
+  const update = (checks) => {
+    const i = Math.max(0, checks.findIndex((c) => c.status === 'processing'))
+    if (i !== shown) { shown = i; $('.scan img', box).src = previews[i] }
+    const p = checks[i]?.progress
+    $('.progress-title', box).textContent = checks.length > 1 ? `Checking image ${i + 1} of ${checks.length}` : p ? 'Checking your document' : 'Waiting to start…'
+    const steps = p?.steps.length ? p.steps : ['docshield', 'docuguard', 'face', 'rules']
+    // the engines run side by side, so several can be busy at once; the rules wait for all of them
+    const state = (s) => (!p ? 'wait' : p.done.includes(s) ? 'done'
+      : (s !== 'rules' || steps.every((x) => x === 'rules' || p.done.includes(x))) ? 'busy' : 'wait')
+    steps.forEach((s, n) => {
+      let li = list.children[n]
+      if (!li || li.dataset.step !== s) {
+        li = document.createElement('li')
+        li.dataset.step = s
+        li.textContent = STEPS[s] || s
+        list.children[n] ? list.children[n].replaceWith(li) : list.append(li)
+      }
+      li.className = state(s)
+    })
+    while (list.children.length > steps.length) list.lastChild.remove()
+  }
+  update([{}])
+  return { update, stop: () => clearInterval(timer) }
+}
+
 // ── Health ──────────────────────────────────────────────────────────────
 async function loadHealth() {
   const h = await (await fetch('/health')).json()
   AUTH_REQUIRED = !!h.auth_required
   if (AUTH_REQUIRED && !localStorage.getItem(KEY)) askKey()
   DOC_TYPES = h.doc_types
-  $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')))
+  $$('select.doc-types').forEach((sel) => sel.insertAdjacentHTML('beforeend', DOC_TYPES.map((d) => typeOption(d)).join('')))
   renderHealth(h)
 }
 
@@ -69,10 +136,10 @@ const pill = (state, label, tip = '') => `<span class="pill" title="${esc(tip)}"
 function renderHealth(h) {
   const d = h.docshield
   const ds = !d.enabled ? pill('off', 'Text check off', 'Switched off in Settings')
-    : !d.configured ? pill('warn', 'Text check not set', 'Set the DocShield URL in Settings')
+    : !d.configured ? pill('warn', 'Text check not set', 'Set the server URL in Settings')
     : d.working ? pill('on', 'Text check online', d.probe?.latency_ms != null ? `Answered in ${d.probe.latency_ms} ms` : '')
     : pill('bad', d.reachable ? 'Text check not answering' : 'Text check offline',
-      `${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}`)
+      generic(`${d.probe?.error || ''}${d.last_error ? ' · last check error: ' + d.last_error : ''}`))
   const o = h.ocr
   const ocr = !o?.enabled ? '' : pill(o.configured ? 'on' : 'warn', o.configured ? 'Text reader on' : 'Text reader not set', o.model || '')
   const g = h.docuguard
@@ -130,14 +197,14 @@ async function renderCheck(c) {
         <div class="verdict-meta">${typeLabel(c)}${c.external_ref ? ' · ref ' + esc(c.external_ref) : ''} · ${when(c.created_at)}<br>${fmtTimings(c)}</div>
       </div>
       <div class="engine">
-        <h3>1 · Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
-        ${c.docshield_error ? `<p class="err">${esc(c.docshield_error)}</p>` : ''}
+        <h3>Text and content check ${ds ? `<span class="badge b-${ds.verdict}">${ds.verdict} ${ds.confidence ?? ''}%</span>` : ''}</h3>
+        ${c.docshield_error ? `<p class="err">${esc(generic(c.docshield_error))}</p>` : ''}
         ${ds?.reasons_swapped ? '<p class="muted small">The model listed its reasons under the opposite heading to its verdict, so they were moved to match it.</p>' : ''}
         ${ds ? `<p>${esc(ds.summary)}</p><strong>Looks fake because</strong>${list(ds.fake_indicators)}<strong>Looks real because</strong>${list(ds.real_indicators)}` : ''}
       </div>
       <div class="engine">
-        <h3>2 · Image forgery check ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}${dg.binary?.confidence != null ? ' ' + Math.round(dg.binary.confidence * 100) + '%' : ''}</span>` : ''}</h3>
-        ${c.docuguard_error ? `<p class="err">${esc(c.docuguard_error)}</p>` : ''}
+        <h3>Image forgery check ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}${dg.binary?.confidence != null ? ' ' + Math.round(dg.binary.confidence * 100) + '%' : ''}</span>` : ''}</h3>
+        ${c.docuguard_error ? `<p class="err">${esc(generic(c.docuguard_error))}</p>` : ''}
         ${dg ? `<p class="muted">Judged as <b>${esc(dg.judged_as)}</b>${dg.fallback ? ' using a generic built-in model (no trained model for this type yet)' : ''}</p>
         <table><tr><th>Stage</th><th>Result</th><th>Conf.</th><th>Model</th></tr>
         ${stage('Doc type', dg.doc_type)}${stage('Real / fake', dg.binary)}${stage('Fraud type', dg.fraud_type)}</table>` : ''}
@@ -158,17 +225,17 @@ function renderFace(face, src) {
     : `<div class="face-row">
          ${src ? `<img class="face-crop" src="${src}" alt="photo on the document" />` : ''}
          <div>
-           <p>Photo found · ${face.photo.width} px wide · detector ${pct(face.photo.score)}
-             ${face.faces_found > 1 ? ` · ${face.faces_found} faces on the document` : ''}</p>
+           <p>Photo found (${face.photo.width} px wide) · ${pct(face.photo.score)} sure it is a face
+             ${face.faces_found > 1 ? ` · ${face.faces_found} faces on the document` : ''}. This is not a match with anyone.</p>
            ${g ? `<p>Ghost photo: <span class="badge b-${!g.checked ? 'reviewed' : g.match ? 'real' : 'fake'}">${!g.checked ? 'not checked' : g.match ? 'matches' : 'does not match'}</span>
-             similarity ${g.similarity.toFixed(2)}</p>` : ''}
+             ${matchText(g.similarity)}</p>` : ''}
            <p class="muted">Stored for comparing this customer's other documents.</p>
          </div>
        </div>`
   return `
     <div class="engine">
-      <h3>4 · Face</h3>
-      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : ''}
+      <h3>Face</h3>
+      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(generic(i.detail))}</li>`).join('')}</ul>` : ''}
       ${body}
     </div>`
 }
@@ -184,7 +251,7 @@ const FIELD_LABELS = {
 }
 const STATUS_BADGE = { match: 'real', variant: 'pending', weak: 'pending', differs: 'fake', different: 'fake' }
 const issueList = (issues) => (issues?.length
-  ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : '')
+  ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(generic(i.detail))}</li>`).join('')}</ul>` : '')
 
 function renderCardPair(p) {
   const badge = { linked: ['real', 'same card'], numbers_differ: ['fake', 'different cards?'], no_shared_number: ['reviewed', 'not comparable'] }[p.status]
@@ -203,21 +270,21 @@ function renderIdentity(idn, ref) {
   const docHtml = docs.map((d) => {
     const rows = Object.entries(d.fields || {}).map(([k, f]) =>
       `<tr><td class="muted">${FIELD_LABELS[k] || (k === 'full_name' ? 'Name' : k)}</td><td>${esc(f.this)}</td><td>${esc(f.other)}</td><td><span class="badge b-${STATUS_BADGE[f.status]}">${f.status}</span>${f.cross_script ? ' <span class="muted" title="Nepali compared with English after transliteration">(transliterated)</span>' : ''}</td></tr>`).join('')
-    const face = d.face ? `<p>Face: <span class="badge b-${STATUS_BADGE[d.face.status]}">${d.face.status}</span> similarity ${d.face.similarity.toFixed(2)}
+    const face = d.face ? `<p>Face: <span class="badge b-${STATUS_BADGE[d.face.status]}">${d.face.status}</span> ${matchText(d.face.similarity)}
       · photos ${d.face.age_gap != null ? d.face.age_gap + ' years apart' : 'an unknown time apart'}</p>` : ''
     return `<div class="idn-doc"><strong>vs ${esc(d.doc_type || 'document')}</strong> <span class="muted">${when(d.created_at)}${d.review ? ' · reviewed ' + esc(d.review) : ''}</span>
       ${rows ? `<table><tr><th></th><th>This</th><th>Earlier</th><th></th></tr>${rows}</table>` : '<p class="muted">No data to compare.</p>'}${face}</div>`
   }).join('')
   return `
     <div class="engine">
-      <h3>5 · Same person?</h3>
+      <h3>Same person?</h3>
       ${issueList(idn.issues)}
       <p class="muted">${ref ? `Compared with ${docs.length} earlier document${docs.length === 1 ? '' : 's'} of ${esc(ref)}` : 'No external ref, so no earlier documents to compare with'}
         ${idn.age_at_photo != null ? ` · holder about ${idn.age_at_photo} years old in this photo` : ''}${idn.citizenship_number ? ` · citizenship no. ${esc(idn.citizenship_number)}` : ''}</p>
       ${idn.card_pair ? renderCardPair(idn.card_pair) : ''}
       ${docHtml}
       ${others.citizenship_number ? `<p class="err">Citizenship number also sent for: ${others.citizenship_number.map((h) => esc(h.external_ref || 'no ref')).join(', ')}</p>` : ''}
-      ${others.face ? `<p class="err">Same face on: ${others.face.map((h) => `${esc(h.external_ref || 'no ref')} (${h.similarity.toFixed(2)})`).join(', ')}</p>` : ''}
+      ${others.face ? `<p class="err">Same face on: ${others.face.map((h) => `${esc(h.external_ref || 'no ref')} (${matchText(h.similarity)})`).join(', ')}</p>` : ''}
     </div>`
 }
 
@@ -226,8 +293,8 @@ function renderOcr(o) {
   if (!o) return ''
   if (o.status === 'error') return `<strong>Two readers compared</strong><p class="err">The text reader did not answer: ${esc(o.error)}</p>`
   const label = { match: 'same', differ: 'differ', docshield_only: 'content check only', ocr_only: 'text reader only', unconfirmed: 'not used (readers disagree)' }
-  const rows = o.rows.map((r) => `<tr><td class="muted">${esc(FIELD_LABELS[r.field] || r.field)}</td><td>${esc(r.docshield)}</td><td>${esc(r.ocr)}</td>
-    <td><span class="badge b-${OCR_BADGE[r.status]}">${label[r.status]}</span>${r.status === 'differ' ? ` <span class="muted">used: ${esc(r.used)}</span>` : ''}</td></tr>`).join('')
+  const rows = o.rows.map((r) => `<tr><td class="muted">${esc(FIELD_LABELS[r.field] || r.field)}</td><td>${esc(r.docshield || '-')}</td><td>${esc(r.ocr || '-')}</td>
+    <td><span class="badge b-${OCR_BADGE[r.status]}">${label[r.status]}</span>${r.status === 'differ' ? ` <span class="muted">used: ${r.used === 'docshield' ? 'content check' : 'text reader'}</span>` : ''}</td></tr>`).join('')
   return `<strong>Two readers compared</strong>${rows
     ? `<table><tr><th></th><th>Content check</th><th>Text reader</th><th></th></tr>${rows}</table>`
     : '<p class="muted">Neither reader found these fields.</p>'}`
@@ -248,11 +315,14 @@ function renderRules(rules, fields) {
     : `<p><span class="badge b-${mrz.status === 'pass' ? 'real' : mrz.status === 'fail' ? 'fake' : 'pending'}">${mrz.status}</span>
        ${mrz.format || ''} ${mrz.checks ? Object.entries(mrz.checks).map(([k, ok]) => `${ok ? '✓' : '✗'} ${k.replace('_', ' ')}`).join(' · ') : esc(mrz.detail || '')}</p>
        ${mrz.lines ? `<pre>${mrz.lines.map(esc).join('\n')}</pre>` : ''}`
-  const shown = fields ? Object.entries(FIELD_LABELS).filter(([k]) => fields[k]) : []
+  const shown = fields ? Object.entries(FIELD_LABELS) : []
   return `
     <div class="engine">
-      <h3>3 · Rule checks</h3>
-      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>` : ''}
+      <h3>Rule checks</h3>
+      ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(generic(i.detail))}</li>`).join('')}</ul>` : ''}
+      ${rules.fields?.dates?.length ? `<strong>B.S. and A.D. dates (checked by code)</strong>${rules.fields.dates.map((d) => `<p>
+        <span class="badge b-${d.match ? 'real' : d.match === false ? 'fake' : 'pending'}">${d.match ? 'same day' : d.match === false ? 'differ' : 'unreadable'}</span>
+        ${d.field === 'issue_date' ? 'Issue date' : 'Birth date'}: ${esc(d.bs)} B.S.${d.bs_as_ad ? ` = ${d.bs_as_ad} A.D.` : ' could not be converted'} · printed ${d.ad} A.D.</p>`).join('')}` : ''}
       <strong>Duplicates</strong>${dupHtml}
       <strong>Machine-readable zone</strong>${mrzHtml}
       ${rules.qr ? `<strong>QR code</strong>${rules.qr.status === 'decoded'
@@ -261,7 +331,7 @@ function renderRules(rules, fields) {
            <pre class="qr-text">${esc(rules.qr.text)}</pre>`
         : `<p class="muted">${rules.qr.status === 'unavailable' ? 'QR reader not installed.' : 'Could not be read from this photo; a closer, sharper photo of the back is needed.'}</p>`}` : ''}
       ${renderOcr(rules.ocr)}
-      ${shown.length ? `<strong>Read from the document</strong><table>${shown.map(([k, l]) => `<tr><td class="muted">${l}</td><td>${esc(fields[k])}</td></tr>`).join('')}</table>` : ''}
+      ${shown.length ? `<strong>Read from the document</strong><table>${shown.map(([k, l]) => `<tr><td class="muted">${l}</td><td>${esc(fields[k] || '-')}</td></tr>`).join('')}</table>` : ''}
     </div>`
 }
 
@@ -271,7 +341,7 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
   const reviewed = r.status === 'reviewed'
   const docType = r.doc_type || c.doc_type || c.rules?.doc_type?.guess || c.docuguard?.judged_as || ''
   const opts = [...new Set([...DOC_TYPES, docType].filter(Boolean))]
-    .map((d) => `<option value="${esc(d)}" ${d === docType ? 'selected' : ''}>${esc(d)}</option>`).join('')
+    .map((d) => typeOption(d, d === docType)).join('')
   const fraudDefault = reviewed ? (r.fraud_type || '') : (c.docuguard?.fraud_type?.predicted || '')
 
   container.innerHTML = `
@@ -339,7 +409,7 @@ function mountDecisionBox(container, c, { onSaved, onDeleted, savedMsg = '' } = 
 }
 
 // ── Check tab ───────────────────────────────────────────────────────────
-const docTypeOptions = () => '<option value="">Detect automatically (DocShield reads it)</option>' + DOC_TYPES.map((d) => `<option value="${d}">${d}</option>`).join('')
+const docTypeOptions = () => '<option value="">Detect automatically</option>' + DOC_TYPES.map((d) => typeOption(d)).join('')
 // The browser's file box forgets the old choice each time, so keep our own list: every pick adds to it.
 let picked = []
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -387,7 +457,7 @@ $('#check-files-list').addEventListener('click', (e) => {
 })
 
 // Several images of one person: wait for every check, then show how well the faces match.
-async function runBatch(form, files, types) {
+async function runBatch(form, files, types, progress) {
   const fd = new FormData()
   files.forEach((f) => fd.append('images', f))
   types.forEach((t) => fd.append('doc_types', t))
@@ -397,7 +467,8 @@ async function runBatch(form, files, types) {
   const sent = await api('/v1/checks/batch', { method: 'POST', body: fd })
   let checks = sent.checks
   while (checks.some((c) => c.status === 'processing')) {
-    await new Promise((r) => setTimeout(r, 2000))
+    progress.update(checks)
+    await new Promise((r) => setTimeout(r, 1000))
     checks = await Promise.all(checks.map((c) => api(`/v1/checks/${c.id}`)))
   }
   const who = await api(`/v1/customers/${encodeURIComponent(sent.external_ref)}?profile=${encodeURIComponent(sent.checks[0].profile || '')}`)
@@ -412,13 +483,13 @@ async function renderMatch(who) {
   const faces = await Promise.all(docs.map((d) => (d.face_url ? imgUrl(d.face_url) : '')))
   const rows = who.face_pairs.map((p) => `<tr><td>${label(p.a)} ↔ ${label(p.b)}</td>
     <td><span class="badge b-${p.status === 'match' ? 'real' : p.status === 'unsure' ? 'pending' : 'fake'}">${p.percent}% match</span></td>
-    <td class="muted">similarity ${p.similarity.toFixed(2)}</td><td>${MATCH_WORD[p.status]}</td></tr>`).join('')
+    <td>${MATCH_WORD[p.status]}</td></tr>`).join('')
   return `<div class="card"><h2>Same person?</h2>
     <div class="faces">${docs.map((d, i) => `<figure>${faces[i] ? `<img class="face-crop" src="${faces[i]}" alt="" />` : '<span class="muted">no face found</span>'}
       <figcaption>${esc(d.doc_type || 'document')}</figcaption></figure>`).join('')}</div>
     ${rows ? `<table>${rows}</table>` : '<p class="muted">At least two images with a face are needed to compare.</p>'}
     <p class="muted">The percentage is a reading aid, not a probability: 80% or more is the "same person" band
-      (similarity 0.35), under 35% is "clearly different" (0.12). Photos taken years apart score lower.</p></div>`
+      , under 35% is "clearly different". Photos taken years apart score lower.</p></div>`
 }
 
 $('#check-form').addEventListener('submit', async (e) => {
@@ -438,31 +509,23 @@ $('#check-form').addEventListener('submit', async (e) => {
   const btn = $('button', e.target)
   btn.disabled = true
   fd.append('mode', 'async')
-  const started = Date.now()
-  const box = $('#check-result')
-  const tick = () => {
-    box.innerHTML = `<div class="card busy" role="status"><div class="busy-bar"><i></i></div>
-      <p><b>Checking… ${Math.round((Date.now() - started) / 1000)} s</b></p>
-      <p class="muted">The text and content check usually takes 25–40 s; the image, photo and QR checks run alongside it.</p></div>`
-  }
-  tick()
-  const timer = setInterval(tick, 1000)
+  const progress = showProgress($('#check-result'), picked.map((p) => p.url))
   try {
     if (files.length > 1) {
-      $('#check-result').innerHTML = await runBatch(e.target, files, types)
+      $('#check-result').innerHTML = await runBatch(e.target, files, types, progress)
       return
     }
     let c = await api('/v1/checks', { method: 'POST', body: fd })
     while (c.status === 'processing') {
-      await new Promise((r) => setTimeout(r, 2000))
+      progress.update([c])
+      await new Promise((r) => setTimeout(r, 1000))
       c = await api(`/v1/checks/${c.id}`)
     }
-    clearInterval(timer)
     $('#check-result').innerHTML = `${await renderCheck(c)}<div id="check-decision"></div>`
     mountDecisionBox($('#check-decision'), c)
   } catch (err) {
     $('#check-result').innerHTML = `<p class="err">${esc(err.message)}</p>`
-  } finally { clearInterval(timer); btn.disabled = false }
+  } finally { progress.stop(); btn.disabled = false }
 })
 
 // ── Review tab ──────────────────────────────────────────────────────────
@@ -493,7 +556,7 @@ async function openCustomer(ref, profile = '') {
   const faces = await Promise.all(docs.map((d) => (d.face_url ? imgUrl(d.face_url) : '')))
   const keys = Object.keys(FIELD_LABELS).filter((k) => docs.some((d) => d.fields[k]))
   const cell = (s) => (s == null ? '<td class="muted">–</td>'
-    : `<td><span class="badge b-${s >= 0.35 ? 'real' : s >= 0.12 ? 'pending' : 'fake'}">${s.toFixed(2)}</span></td>`)
+    : `<td><span class="badge b-${s >= 0.35 ? 'real' : s >= 0.12 ? 'pending' : 'fake'}">${Math.round(simPct(s))}%</span></td>`)
   $('#customer-detail').innerHTML = `
     <div class="card">
       <h2>${esc(ref)}</h2>
@@ -503,10 +566,10 @@ async function openCustomer(ref, profile = '') {
           <div class="muted">${when(d.created_at)}${d.age_at_photo != null ? ` · age ~${Math.round(d.age_at_photo)}` : ''}</div></th>`).join('')}</tr>
         ${keys.map((k) => `<tr><td class="muted">${FIELD_LABELS[k]}</td>${docs.map((d) => `<td>${esc(d.fields[k] || '')}</td>`).join('')}</tr>`).join('')}
       </table>
-      <h3>Face similarity</h3>
+      <h3>Face match</h3>
       <table><tr><th></th>${docs.map((d) => `<th>${esc(d.doc_type || '')}</th>`).join('')}</tr>
         ${v.face_similarity.map((row, i) => `<tr><td class="muted">${esc(docs[i].doc_type || '')}</td>${row.map(cell).join('')}</tr>`).join('')}</table>
-      <p class="muted">0.35 or more: same person. 0.25 is enough for photos 10+ years apart. Under 0.12: clearly different.</p>
+      <p class="muted">80% or more: same person. 60% is enough for photos 10+ years apart. Under 35%: clearly different.</p>
       ${docs.map((d) => (d.identity_issues.length ? `<p><b>${esc(d.doc_type || '')}</b></p>${issueList(d.identity_issues)}` : '')).join('')}
     </div>`
 }
@@ -522,7 +585,7 @@ async function loadReview() {
     $('#review-list').innerHTML = items.length ? items.map((c) => `
       <li data-id="${c.id}" data-verdict="${c.verdict}" tabindex="0">
         <div><span class="badge b-${c.verdict}">${LABELS[c.verdict]}</span> <span class="badge b-${c.review.status}">${c.review.status}${c.review.label ? ': ' + c.review.label : ''}</span></div>
-        <div>${esc(c.doc_type || 'type unknown')}${c.doc_type_hint ? '' : ' (auto)'} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
+        <div>${c.doc_type ? tag(c.doc_type) : '<span class="tag">Type unknown</span>'}${c.doc_type_hint ? '' : ' <span class="muted small">auto</span>'} ${c.external_ref ? '· ' + esc(c.external_ref) : ''}${PROFILES.length > 1 && c.profile ? ` · <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${when(c.created_at)}</div>
       </li>`).join('') + `<li class="muted">${total} total</li>` : '<li class="muted">Nothing here.</li>'
     $$('#review-list li[data-id]').forEach((li) => {
@@ -556,14 +619,14 @@ async function loadTraining() {
     const [{ summary, items }, { items: runs }] = await Promise.all([api('/v1/training/samples?limit=120'), api('/v1/training/runs')])
     $('#dataset-summary').innerHTML = summary.doc_types.length ? `
       <table><tr><th>Type</th><th>Real</th><th>Fake</th><th>From review</th><th>From admin</th><th>Real/fake</th><th>Fraud type</th></tr>
-      ${summary.doc_types.map((d) => `<tr><td>${esc(d.doc_type)}</td><td>${d.real}</td><td>${d.fake}</td><td>${d.from_review}</td><td>${d.from_admin}</td>
-        <td>${d.binary_ready ? '✅ ready' : 'needs 2+2'}</td><td>${d.fraud_type_ready ? '✅ ready' : '–'}</td></tr>`).join('')}</table>
+      ${summary.doc_types.map((d) => `<tr><td>${tag(d.doc_type)}</td><td>${d.real}</td><td>${d.fake}</td><td>${d.from_review}</td><td>${d.from_admin}</td>
+        <td>${d.binary_ready ? 'ready' : 'needs 2+2'}</td><td>${d.fraud_type_ready ? 'ready' : '–'}</td></tr>`).join('')}</table>
       <p class="muted">${summary.total_samples} samples · document type stage ${summary.doc_type_ready ? 'ready' : 'needs 2 types'}</p>`
       : '<p class="muted">No samples yet. Review checks or upload labelled images.</p>'
     renderRuns(runs)
     const thumbs = await Promise.all(items.map(async (s) => `
       <div class="thumb"><img src="${await imgUrl(s.image_url)}" alt="" />
-        <span class="badge b-${s.label}">${s.label}</span> ${esc(s.doc_type)} ${s.fraud_type ? '· ' + esc(s.fraud_type) : ''}
+        <span class="badge b-${s.label}">${s.label}</span> ${tag(s.doc_type)} ${s.fraud_type ? '· ' + esc(s.fraud_type) : ''}
         <div class="muted">${s.source}</div>
         <button class="link" data-del="${s.id}">remove</button></div>`))
     $('#samples').innerHTML = thumbs.join('')
@@ -640,8 +703,10 @@ function syncRuleForm() {
   form().pattern.disabled = !op?.needs_value
 }
 
+let FOR_PROFILE = null // set while the popup adds a rule from a profile
 function resetRuleForm() {
   EDITING = null
+  FOR_PROFILE = null
   form().reset()
   form().kind.disabled = false
   $('#rule-form-title').textContent = 'Add a rule'
@@ -686,22 +751,27 @@ async function loadConfidence() {
   } catch (err) { $('#confidence-list').innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
 
+function fillRuleOptions(options) {
+  RULE_OPTS = options
+  const known = ['citizenship', 'national_id', 'drivers_license']
+  $('#rule-doc-type').innerHTML = '<option value="">All documents</option>' +
+    [...known.map((d) => [d, `${typeName(d)} (front and back)`]), ...options.doc_types.map((d) => [d, typeName(d)])]
+      .map(([v, l]) => `<option value="${v}">${l}</option>`).join('')
+  $('#rule-op').innerHTML = Object.keys(options.ops).map((o) => `<option value="${o}">${o}</option>`).join('')
+  $('#rule-fields').innerHTML = ['*', ...options.fields].map((f) => `<option value="${f}">`).join('')
+}
+
 async function loadRules() {
   loadConfidence()
   try {
     const { items, options } = await api('/v1/rules')
     RULE_OPTS = options
-    const known = ['citizenship', 'national_id', 'drivers_license']
-    $('#rule-doc-type').innerHTML = '<option value="">All documents</option>' +
-      [...known.map((d) => [d, `${d} (front and back)`]), ...options.doc_types.map((d) => [d, d])]
-        .map(([v, l]) => `<option value="${v}">${l}</option>`).join('')
-    $('#rule-op').innerHTML = Object.keys(options.ops).map((o) => `<option value="${o}">${o}</option>`).join('')
-    $('#rule-fields').innerHTML = ['*', ...options.fields].map((f) => `<option value="${f}">`).join('')
+    fillRuleOptions(options)
     const sevBadge = (s) => `<span class="badge b-${SEV[s]}">${s}</span>`
     const row = (r) => `<tr class="${r.enabled ? '' : 'muted'}">
       <td><input type="checkbox" data-toggle="${r.id}" ${r.enabled ? 'checked' : ''} title="On / off" /></td>
       <td><b>${esc(r.name)}</b>${r.builtin ? ' <span class="badge b-reviewed">default</span>' : ''}</td>
-      <td>${esc(r.doc_type || 'all')}</td>
+      <td>${tag(r.doc_type)}</td>
       <td>${r.kind === 'prompt' ? esc(r.text)
         : `<code>${esc(r.field)}</code> · ${esc(r.op)}${r.pattern ? ` <code>${esc(r.pattern)}</code>` : ''}<br><span class="muted">${esc(r.text)}</span>`}</td>
       <td>${r.kind === 'field' ? sevBadge(r.severity)
@@ -749,7 +819,10 @@ form().addEventListener('submit', async (e) => {
   const msg = $('#rule-msg')
   try {
     if (EDITING) await api(`/v1/rules/${EDITING.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    else await postJson('/v1/rules', { ...body, kind: f.kind.value, created_by: $('#reviewer-name').value || null })
+    else {
+      const made = await postJson('/v1/rules', { ...body, kind: f.kind.value, enabled: !FOR_PROFILE, created_by: $('#reviewer-name').value || null })
+      if (FOR_PROFILE) await FOR_PROFILE(made)
+    }
     dialog().close()
     loadRules()
   } catch (err) { msg.textContent = err.message }
@@ -760,7 +833,7 @@ $('#try-run').addEventListener('click', async () => {
   try {
     const { issues } = await postJson('/v1/rules/try', { doc_type: $('#try-doc-type').value || null, fields: JSON.parse($('#try-fields').value) })
     out.innerHTML = issues.length
-      ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(i.detail)}</li>`).join('')}</ul>`
+      ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(generic(i.detail))}</li>`).join('')}</ul>`
       : '<p><span class="badge b-real">pass</span> No field test failed.</p>'
   } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>` }
 })
@@ -776,11 +849,11 @@ $('#preview-run').addEventListener('click', async () => {
 const ADVANCED = new Set(['docshield_auth_header', 'docshield_auth_scheme', 'docshield_temperature', 'docshield_structured', 'docshield_probe_seconds',
   'ocr_timeout', 'ocr_structured', 'face_match_threshold', 'face_match_threshold_aged', 'face_different_threshold'])
 const GROUPS = {
-  'Text and content check (DocShield)': { icon: '📝', blurb: 'Reads the document and judges it. Runs on an OpenAI-compatible server such as LM Studio.', test: '/v1/settings/test-docshield', toggle: 'docshield_enabled' },
-  'Text reader (second reader / OCR)': { icon: '🔎', blurb: 'A second vision model (for example a Qwen VL) that only reads the text. Compared with DocShield field by field.', test: '/v1/settings/test-ocr', toggle: 'ocr_enabled' },
-  'Image forgery check (DocuGuard)': { icon: '🖼️', blurb: 'Image models that look for editing and tampering. Runs on this server.', toggle: 'docuguard_enabled' },
-  'Photo check (faces)': { icon: '🙂', blurb: 'Finds the holder\'s photo and compares photos across a customer\'s documents.', toggle: 'face_enabled' },
-  Other: { icon: '⚙️', blurb: 'Uploads, duplicate detection and when a trained model goes live.' },
+  'Text and content check': { blurb: 'Reads the document and judges it. Runs on an OpenAI-compatible server such as LM Studio.', test: '/v1/settings/test-docshield', toggle: 'docshield_enabled' },
+  'Text reader (second reader / OCR)': { blurb: 'A second vision model (for example a Qwen VL) that only reads the text. Compared with the text check field by field.', test: '/v1/settings/test-ocr', toggle: 'ocr_enabled' },
+  'Image forgery check': { blurb: 'Image models that look for editing and tampering. Runs on this server.', toggle: 'docuguard_enabled' },
+  'Photo check (faces)': { blurb: 'Finds the holder\'s photo and compares photos across a customer\'s documents.', toggle: 'face_enabled' },
+  Other: { blurb: 'Uploads, duplicate detection and when a trained model goes live.' },
 }
 
 function settingField(i) {
@@ -789,15 +862,20 @@ function settingField(i) {
   const attrs = (o) => Object.entries(o).map(([k, v]) => `${k}="${esc(v)}"`).join(' ')
   let input
   if (i.type === 'choice') {
-    input = `<select id="${id}" name="${i.key}" ${attrs(b)}>${i.options.map((o) => `<option value="${o}" ${i.value === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+    input = `<select id="${id}" name="${i.key}" ${attrs(b)}>${i.options.map((o) => `<option value="${o}" ${i.value === o ? 'selected' : ''}>${o === 'docshield' ? 'text check' : o}</option>`).join('')}</select>`
   } else if (i.type === 'bool') {
     input = `<label class="switch"><input type="checkbox" id="${id}" name="${i.key}" ${i.value ? 'checked' : ''} data-orig="${i.value}" /><span class="slider"></span></label>`
   } else if (i.type === 'secret') {
     input = `<span class="secret"><input id="${id}" name="${i.key}" type="password" autocomplete="new-password" data-orig="" placeholder="${i.is_set ? '•••••••• saved. Type to replace' : 'not set'}" />
-      <button type="button" class="ghost" data-peek="${id}" title="Show what you typed">👁</button></span>`
+      <button type="button" class="ghost" data-peek="${id}" title="Show what you typed">Show</button></span>`
   } else {
+    if (SIM_SETTINGS.includes(i.key)) {
+      const shown = simPct(i.value)
+      input = suffixed(`<input id="${id}" name="${i.key}" type="number" min="0" max="100" step="any" value="${shown}" data-orig="${shown}" data-stored="${i.value}" data-sim />`)
+    } else {
     const num = ['int', 'float'].includes(i.type)
     input = `<input id="${id}" name="${i.key}" ${num ? 'type="number" step="any"' : ''} value="${esc(i.value)}" ${attrs(b)} />`
+    }
   }
   const src = i.from_web
     ? `<span class="badge b-reviewed">changed here</span> <a href="#" data-reset="${i.key}" title="Remove the change; the value from .env applies again">Use .env value</a>`
@@ -809,13 +887,13 @@ function settingField(i) {
 }
 
 function settingsGroup(name, items) {
-  const g = GROUPS[name] || { icon: '', blurb: '' }
+  const g = GROUPS[name] || { blurb: '' }
   const main = items.filter((i) => !ADVANCED.has(i.key) && i.key !== g.toggle)
   const adv = items.filter((i) => ADVANCED.has(i.key))
   const toggle = items.find((i) => i.key === g.toggle)
   return `<section class="card set-card" data-group="${esc(name)}">
     <div class="set-head">
-      <div><h2>${g.icon} ${esc(name)}</h2><p class="muted">${esc(g.blurb)}</p></div>
+      <div><h2>${esc(name)}</h2><p class="muted">${esc(g.blurb)}</p></div>
       ${toggle ? `<div class="set-switch"><span class="muted">${toggle.value ? 'In use' : 'Off'}</span>${settingField({ ...toggle, label: '', help: '' }).match(/<label class="switch">[\s\S]*?<\/label>/)[0]}</div>` : ''}
     </div>
     ${main.map(settingField).join('')}
@@ -888,7 +966,9 @@ async function loadSettings(note = '') {
 $('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const values = {}
-  $$('#settings-form [name]').forEach((el) => { values[el.name] = el.type === 'checkbox' ? String(el.checked) : el.value })
+  $$('#settings-form [name]').forEach((el) => { values[el.name] = el.type === 'checkbox' ? String(el.checked)
+    : !('sim' in el.dataset) || el.value === '' ? el.value
+    : el.value === el.dataset.orig ? el.dataset.stored : String(pctSim(el.value)) })
   try {
     const r = await api('/v1/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values, updated_by: $('#reviewer-name')?.value || null }) })
     await loadSettings(r.changed.length ? `Saved (${r.changed.length} changed).` : 'Nothing changed.')
@@ -945,15 +1025,18 @@ function confRow(module, c) {
   return `<div class="set-row" data-conf="${module}">
     <div class="set-label"><label>${esc(c.label)}</label><div class="muted small">Default: ${barPct(c.default)}</div></div>
     <div class="set-input"><select class="p-mode">${sel('default', 'Use the default')}${sel('own', 'Own bar')}${sel('off', 'No bar')}</select></div>
-    <div class="set-input"><input type="number" class="p-val" min="1" max="100" step="1" value="${c.overridden && !c.off ? c.value : (c.default ?? 80)}" ${mode === 'own' ? '' : 'disabled'} /> %</div></div>`
+    <div class="set-input">${suffixed(`<input type="number" class="p-val" min="1" max="100" step="1" value="${c.overridden && !c.off ? c.value : (c.default ?? 80)}" ${mode === 'own' ? '' : 'disabled'} />`)}</div></div>`
 }
 function faceRow(name, f) {
   const label = { match_threshold: 'Same person at or above', match_threshold_aged: 'Same person (photos years apart)', different_threshold: 'Clearly different below',
     large_age_gap_years: 'Years apart that count as a large gap', ghost_min_similarity: 'Ghost photo must match at least', other_customer_threshold: 'Report the same face on another customer at' }[name]
+  const years = name === 'large_age_gap_years'
+  const shown = years ? f.value : simPct(f.value)
+  const input = `<input type="number" class="p-val" min="${years ? f.min : 0}" max="${years ? f.max : 100}" step="any" value="${shown}" data-shown="${shown}" data-stored="${f.value}" ${f.overridden ? '' : 'disabled'} />`
   return `<div class="set-row" data-face="${name}">
-    <div class="set-label"><label>${label}</label><div class="muted small">Default: ${f.default}</div></div>
+    <div class="set-label"><label>${label}</label><div class="muted small">Default: ${years ? f.default + ' years' : Math.round(simPct(f.default)) + '%'}</div></div>
     <div class="set-input"><select class="p-mode"><option value="default">Use the default</option><option value="own" ${f.overridden ? 'selected' : ''}>Own value</option></select></div>
-    <div class="set-input"><input type="number" class="p-val" min="${f.min}" max="${f.max}" step="0.01" value="${f.value}" ${f.overridden ? '' : 'disabled'} /></div></div>`
+    <div class="set-input">${years ? input : suffixed(input)}</div></div>`
 }
 function ruleRow(r) {
   const state = r.overridden && r.enabled !== r.default_enabled ? (r.enabled ? 'on' : 'off') : 'default'
@@ -978,13 +1061,15 @@ async function openProfile(slug) {
   const own = d.is_default ? '<p class="muted">This is the defaults themselves. Change them in the <b>Rules</b> and <b>Settings</b> tabs; every other profile follows them unless it overrides.</p>' : `
     <div class="card set-card"><div class="set-head"><div><h2>Confidence bars</h2><p class="muted">An engine that is less sure than the bar sends the check to review.</p></div></div>
       ${Object.entries(d.confidence).map(([m, c]) => confRow(m, c)).join('')}</div>
-    <div class="card set-card"><div class="set-head"><div><h2>Face matching</h2><p class="muted">Cosine similarity between two photos (0.35 is the usual same-person line).</p></div></div>
+    <div class="card set-card"><div class="set-head"><div><h2>Face matching</h2><p class="muted">How alike two photos must be, as a match %. 80% is the usual same-person line.</p></div></div>
       ${Object.entries(d.face).map(([n, f]) => faceRow(n, f)).join('')}</div>
-    <div class="card set-card"><div class="set-head"><div><h2>Rules</h2><p class="muted">Switch a field test on or off for this profile, or change its value (for example the minimum age).</p></div></div>
-      ${d.rules.map(ruleRow).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Rules</h2><p class="muted">Switch a field test on or off for this profile, or change its value (for example the minimum age).</p></div>
+      <button type="button" id="p-rule-new">+ Add a rule</button></div>
+      ${d.rules.map(ruleRow).join('')}
+      <p class="muted small">A rule added here is on for this profile only (it is listed as off in the Rules tab). Adding one also saves the changes above.</p></div>
     <div class="card set-card"><div class="set-head"><div><h2>Documents and extras</h2></div></div>
       <div class="set-row"><div class="set-label"><label>Accepted document types</label><div class="muted small">None ticked = every type.</div></div>
-        <div class="set-input" id="p-doctypes" style="grid-column: span 2">${d.doc_types.all.map((t) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" value="${t}" ${d.doc_types.allowed.includes(t) ? 'checked' : ''} /> ${t}</label>`).join('')}</div></div>
+        <div class="set-input" id="p-doctypes" style="grid-column: span 2">${d.doc_types.all.map((t) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" value="${t}" ${d.doc_types.allowed.includes(t) ? 'checked' : ''} /> ${tag(t)}</label>`).join('')}</div></div>
       <div class="set-row"><div class="set-label"><label>Text reader (second reader)</label><div class="muted small">Default: ${d.ocr_enabled.default ? 'on' : 'off'}</div></div>
         <div class="set-input"><select id="p-ocr"><option value="default">Use the default</option><option value="on" ${d.ocr_enabled.overridden && d.ocr_enabled.value ? 'selected' : ''}>On</option><option value="off" ${d.ocr_enabled.overridden && !d.ocr_enabled.value ? 'selected' : ''}>Off</option></select></div><div></div></div>
       <div class="set-row"><div class="set-label"><label>Callback secret</label><div class="muted small">Signs this profile's callbacks. ${d.callback_secret_set ? 'One is set.' : 'None: the main secret is used.'} It is never shown.</div></div>
@@ -1017,7 +1102,7 @@ async function openProfile(slug) {
   $$('[data-conf] .p-mode, [data-face] .p-mode').forEach((s) => s.addEventListener('change', () => {
     $('.p-val', s.closest('.set-row')).disabled = s.value !== 'own'
   }))
-  $('#p-save').addEventListener('click', async () => {
+  const collect = () => {
     const ov = {}
     const conf = {}
     $$('[data-conf]').forEach((row) => {
@@ -1027,7 +1112,12 @@ async function openProfile(slug) {
     })
     if (Object.keys(conf).length) ov.confidence = conf
     const face = {}
-    $$('[data-face]').forEach((row) => { if ($('.p-mode', row).value === 'own') face[row.dataset.face] = Number($('.p-val', row).value) })
+    $$('[data-face]').forEach((row) => {
+      if ($('.p-mode', row).value !== 'own') return
+      const el = $('.p-val', row), name = row.dataset.face
+      // an untouched box keeps the exact stored number, so rounding never moves it
+      face[name] = el.value === el.dataset.shown ? Number(el.dataset.stored) : name === 'large_age_gap_years' ? Number(el.value) : pctSim(el.value)
+    })
     if (Object.keys(face).length) ov.face = face
     const rules = {}
     $$('[data-rule]').forEach((row) => {
@@ -1047,13 +1137,33 @@ async function openProfile(slug) {
     if (ocr !== 'default') ov.ocr_enabled = ocr === 'on'
     if ($('#p-secret').value) ov.callback_secret = $('#p-secret').value
     if ($('#p-secret-clear')?.checked) ov.callback_secret = ''
+    return ov
+  }
+  const save = async (ov) => {
+    await putJson(`/v1/profiles/${slug}`, { name: $('#p-name').value, overrides: ov })
+    await loadProfiles()
+    openProfile(slug)
+  }
+  $('#p-save').addEventListener('click', async () => {
     const msg = $('#p-msg')
-    try {
-      await putJson(`/v1/profiles/${slug}`, { name: $('#p-name').value, overrides: ov })
-      msg.className = 'ok'; msg.textContent = 'Saved'
-      await loadProfiles()
-      openProfile(slug)
-    } catch (err) { msg.className = 'err'; msg.textContent = err.message }
+    try { await save(collect()); msg.className = 'ok'; msg.textContent = 'Saved' }
+    catch (err) { msg.className = 'err'; msg.textContent = err.message }
+  })
+  // A rule of this profile's own: created switched off for everyone, switched on here
+  $('#p-rule-new').addEventListener('click', async () => {
+    const { options } = await api('/v1/rules')
+    fillRuleOptions(options)
+    resetRuleForm()
+    FOR_PROFILE = async (rule) => {
+      const ov = collect()
+      ov.rules = { ...ov.rules, [rule.id]: { enabled: true } }
+      try { await save(ov) } catch (err) { await api(`/v1/rules/${rule.id}`, { method: 'DELETE' }); throw err }
+    }
+    form().kind.value = 'field'
+    form().kind.disabled = true
+    $('#rule-form-title').textContent = `Add a rule for ${d.name}`
+    syncRuleForm()
+    dialog().showModal()
   })
   $('#p-delete').addEventListener('click', async () => {
     if (!confirm(`Delete profile "${d.name}" and its keys?`)) return

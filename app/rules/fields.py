@@ -29,6 +29,19 @@ def resolved_date(fields: dict, base: str) -> date | None:
     return _date(fields.get(f"{base}_ad")) or bs_text_to_ad(fields.get(f"{base}_bs"))
 
 
+def date_pairs(fields: dict) -> list[dict]:
+    """Each date read in both calendars, with the B.S. one converted by code. `match` is None if it cannot be."""
+    out = []
+    for base in ("date_of_birth", "issue_date"):
+        bs, ad = str(fields.get(f"{base}_bs") or "").strip(), _date(fields.get(f"{base}_ad"))
+        if bs and ad:
+            converted = bs_text_to_ad(bs)
+            out.append({"field": base, "bs": bs, "ad": ad.isoformat(),
+                        "bs_as_ad": converted and converted.isoformat(),
+                        "match": None if converted is None else converted == ad})
+    return out
+
+
 def _alnum(v) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
 
@@ -79,4 +92,4 @@ def check(fields: dict | None, doc_type: str | None, today: date | None = None) 
         add("issued_before_birth", "fail", f"Issue date {issued} is before the birth date {dob}.")
     # the minimum age at issue is a rule you can change (Rules tab: min_age_at_issue), not fixed here
 
-    return {"issues": issues, "mrz": mrz}
+    return {"issues": issues, "mrz": mrz, "dates": date_pairs(fields)}

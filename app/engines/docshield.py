@@ -112,6 +112,24 @@ SIDE_GUIDANCE = {
 }
 
 
+# Fields a document never prints. The model fills them anyway (a "father's name" made from the surname).
+_NEVER_ON_NATIONAL_ID = ("father_name", "mother_name", "grandfather_name", "birth_place", "foreign_passport_number")
+NOT_PRINTED = {
+    "national_id": _NEVER_ON_NATIONAL_ID,
+    "national_id_front": _NEVER_ON_NATIONAL_ID,
+    "national_id_back": (*_NEVER_ON_NATIONAL_ID, "full_name_en", "full_name_np", "date_of_birth_ad",
+                         "date_of_birth_bs", "gender"),
+}
+
+
+def drop_unprinted(fields: dict | None, doc_type: str | None) -> None:
+    """Empty, in place, the fields this kind of document does not print."""
+    kind = str((fields or {}).get("document_kind") or "").lower()
+    # the type can be guessed wrong: a reading that says it is a citizenship certificate keeps its fields
+    if fields and not (("citizenship" in kind and "national" not in kind) or "नागरिकताको" in kind):
+        fields.update({k: "" for k in NOT_PRINTED.get(doc_type or "", ()) if k in fields})
+
+
 def _guidance(doc_type: str | None) -> str:
     if not doc_type:
         return ""
@@ -163,6 +181,8 @@ def _user_prompt(w: int, h: int, doc_type: str | None = None, instructions: list
         "real_indicators (list of reasons it looks real), fake_indicators (list of reasons it looks fake), "
         "suspicious_regions (the specific areas that look fake or manipulated; each with label, reason, and bounding box "
         "x1, y1, x2, y2 in PIXEL coordinates of the image). Use an empty list if no area looks fake. "
+        "Separate code converts and compares B.S. and A.D. dates: do not say in the summary or the indicators "
+        "whether they match. "
         "Also return " + FIELDS_PROMPT
     )
 
@@ -268,6 +288,17 @@ def normalize_regions(items, w: int, h: int) -> list[dict]:
     return out
 
 
+# The model states that B.S. and A.D. dates agree (or not) without converting them, so such claims are dropped;
+# app.rules.fields.date_pairs does the real comparison. A line about how the text looks is kept.
+_BS = re.compile(r"\bB\.?S\b|Bikram", re.I)
+_CLAIM = re.compile(r"convers|convert|consisten|inconsisten|match|agree|correspond|equivalen|same day|accura|years? ahead", re.I)
+_VISUAL = re.compile(r"font|\bink\b|align|spacing|\bsize|sharp|blur|colou?r|paste|overwrit|edited", re.I)
+
+
+def _date_claim(text: str) -> bool:
+    return bool(_BS.search(text) and _CLAIM.search(text) and not _VISUAL.search(text))
+
+
 def normalize(obj: dict) -> dict:
     c = _num(obj.get("confidence"))
     if c is not None and 0 < c <= 1:
@@ -281,10 +312,13 @@ def normalize(obj: dict) -> dict:
     swapped = (verdict == "fake" and not fake and bool(real)) or (verdict == "real" and not real and bool(fake))
     if swapped:
         real, fake = fake, real
+    real, fake = ([x for x in items if not _date_claim(x)] for items in (real, fake))
+    # split into sentences without breaking "B.S. " or "A.D. "
+    sentences = re.split(r"(?<=[.!?])(?<!B\.S\.)(?<!A\.D\.)\s+", str(obj.get("summary") or ""))
     return {
         "verdict": verdict,
         "confidence": None if c is None else round(max(0.0, min(100.0, c)), 1),
-        "summary": str(obj.get("summary") or ""),
+        "summary": " ".join(x for x in sentences if not _date_claim(x)),
         "real_indicators": real,
         "fake_indicators": fake,
         "reasons_swapped": swapped,
@@ -392,27 +426,31 @@ class DocShieldClient:
         try:
             with self._client(self.s.docshield_timeout) as c:
                 res = c.post("/v1/chat/completions", json=body)
+        except httpx.ReadTimeout as exc:  # it was reached, and was still writing the answer
+            raise DocShieldError(
+                f"The text check server did not finish within {self.s.docshield_timeout:g} seconds. It is running too "
+                "slowly: raise the timeout in Settings, or speed up the model server.") from exc
         except httpx.HTTPError as exc:
-            raise DocShieldError(f"Could not reach the DocShield server: {exc}") from exc
+            raise DocShieldError(f"Could not reach the text check server: {exc}") from exc
         if res.status_code >= 400:
             if "html" in res.headers.get("content-type", ""):
                 raise DocShieldError(
-                    f"DocShield server is offline (HTTP {res.status_code} with a web page; "
+                    f"The text check server is offline (HTTP {res.status_code} with a web page; "
                     "check that LM Studio and the tunnel are running)."
                 )
             if res.status_code in (401, 403):
                 raise DocShieldError(
-                    f"DocShield server refused the request (HTTP {res.status_code}): it needs an API key. "
-                    "Set DOCSHIELD_API_KEY to the LM Studio API token (or turn off authentication in "
+                    f"The text check server refused the request (HTTP {res.status_code}): it needs an API key. "
+                    "Set the API key in Settings to the LM Studio API token (or turn off authentication in "
                     f"LM Studio's server settings). Server said: {res.text[:200]}"
                 )
-            raise DocShieldError(f"DocShield server returned {res.status_code}: {res.text[:300]}")
+            raise DocShieldError(f"The text check server returned {res.status_code}: {res.text[:300]}")
         try:
             raw = res.json()["choices"][0]["message"]["content"] or ""
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise DocShieldError(f"DocShield returned an unexpected response: {res.text[:200]}") from exc
+            raise DocShieldError(f"The text check returned an unexpected response: {res.text[:200]}") from exc
         if not raw:
-            raise DocShieldError("DocShield returned an empty answer.")
+            raise DocShieldError("The text check returned an empty answer.")
         return raw
 
     def classify(self, content: bytes, mime: str, img: Image.Image) -> dict:
@@ -427,7 +465,7 @@ class DocShieldClient:
 
     def _classify(self, content: bytes, mime: str, img: Image.Image) -> dict:
         if not self.configured:
-            raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
+            raise DocShieldError("The text check is not set up (no server URL in Settings).")
         data_url, _, _ = prepare_image(content, mime, img)
         body = {
             "model": self.s.docshield_model,
@@ -473,7 +511,7 @@ class DocShieldClient:
     def _analyze(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None,
                  instructions: list[dict] | None = None) -> dict:
         if not self.configured:
-            raise DocShieldError("DocShield is not configured (DOCSHIELD_BASE_URL is empty).")
+            raise DocShieldError("The text check is not set up (no server URL in Settings).")
         data_url, w, h = prepare_image(content, mime, img)
         body = {
             "model": self.s.docshield_model,
