@@ -4,7 +4,13 @@
 def test_home_page_is_the_ui(client):
     res = client.get("/")
     assert res.status_code == 200 and "text/html" in res.headers["content-type"] and "ID Verify" in res.text
-    assert client.get("/styles.css").status_code == 200 and client.get("/app.js").status_code == 200
+    assert 'id="dark-mode-toggle"' in res.text
+    assert 'id="account-dark-mode-toggle"' in res.text
+    assert 'id="menu-theme-toggle"' in res.text
+    css = client.get("/styles.css")
+    js = client.get("/app.js")
+    assert css.status_code == 200 and ':root[data-theme="dark"]' in css.text
+    assert js.status_code == 200 and "id-verify-theme" in js.text
 
 
 def test_api_and_old_ui_address_still_work(client):

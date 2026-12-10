@@ -1,14 +1,16 @@
 # Users and their APIs
 
-Each user builds their own APIs (use cases such as KYC or insurance). The super admin runs the
-platform. In the code and the HTTP API an "API" is still called a **profile**; only the UI says "API".
+The super admin creates, configures, and assigns APIs (use cases such as KYC or insurance) to users;
+assigned users can use those APIs, manage keys, and add custom field rules for them. In the code and
+the HTTP API an "API" is still called a **profile**; only the UI says "API".
 
 ## Who can do what
 
 | | Super admin | User |
 |---|---|---|
 | Users, plans, global rules and settings, models, training, templates | yes | no |
-| APIs, keys, settings | all | their own |
+| APIs (create, edit, delete, assign access) | yes | no |
+| API keys, use API, add/remove own API rules | all | on assigned APIs |
 | Checks, images, customers | all | only those made under their APIs |
 | Review a flagged check | yes, becomes training data | yes, on their own checks; **waits for the super admin's approval** before it is training data |
 

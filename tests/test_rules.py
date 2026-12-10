@@ -61,6 +61,16 @@ def test_field_rules():
     assert ("mrz_not_read", "note") in codes(fields.check({}, "passport", today))
     assert fields.check({"date_of_birth_ad": "1990-01-01", "issue_date_ad": "2010-01-01"}, "citizenship_front", today)["issues"] == []
 
+    bad_bs = fields.check({"date_of_birth_bs": "2036-19-22"}, "national_id_front", today)
+    assert ("invalid_date", "warn") in codes(bad_bs)
+    assert "impossible month 19" in bad_bs["issues"][0]["detail"]
+    bad_day = fields.check({"date_of_birth_bs": "2038-11-31"}, "national_id_front", today)
+    assert ("invalid_date", "warn") in codes(bad_day) and "30 days" in bad_day["issues"][0]["detail"]
+    bad_ad = fields.check({"date_of_birth_ad": "1982-19-05"}, "national_id_front", today)
+    assert ("invalid_date", "warn") in codes(bad_ad) and "impossible month 19" in bad_ad["issues"][0]["detail"]
+    bad_chars = fields.check({"date_of_birth_bs": "203d-99-22"}, "national_id_front", today)
+    assert ("invalid_date", "warn") in codes(bad_chars)
+
 
 def test_prompt_is_nepali_and_side_aware():
     p = _user_prompt(100, 80, "citizenship_back")

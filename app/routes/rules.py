@@ -62,8 +62,8 @@ def _clean(data: dict) -> dict:
 
 @router.get("")
 def list_rules(doc_type: Optional[str] = None, db: Session = Depends(get_db)):
-    """All rules, or with doc_type only the ones that apply to that document type."""
-    rows = db.scalars(select(Rule).order_by(Rule.kind.desc(), Rule.created_at, Rule.name)).all()
+    """All global rules, or with doc_type only the ones that apply to that document type."""
+    rows = db.scalars(select(Rule).where(Rule.profile_id.is_(None)).order_by(Rule.kind.desc(), Rule.created_at, Rule.name)).all()
     if doc_type:
         dt = normalize_doc_type(doc_type)
         rows = [r for r in rows if svc.applies(r, dt)]

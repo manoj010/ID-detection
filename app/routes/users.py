@@ -5,13 +5,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth import COOKIE, Principal, admin_only, require_key
 from app.config import get_settings
 from app.db import get_db
-from app.models import Plan, Profile, User
+from app.models import Plan, Profile, ProfileAccess, User
 from app.services import usage
 from app.services import users as svc
 from app.services.checks import iso
@@ -97,8 +97,10 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 
 
 def _cookie(response: Response, request: Request, token: str, remember: bool) -> None:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    is_https = request.url.scheme == "https" or proto == "https"
     response.set_cookie(COOKIE, token, max_age=svc.SESSION_DAYS * 86400 if remember else None, httponly=True,
-                        samesite="strict", secure=request.url.scheme == "https")
+                        samesite="strict", secure=is_https)
 
 
 @auth_router.get("/config")
@@ -215,7 +217,8 @@ def delete_user(user_id: str, db: Session = Depends(get_db), principal: Principa
     # deleting your own account is refused, so a superadmin always remains
     user = _other(db, user_id, principal)
     if db.scalar(select(Profile.id).where(Profile.owner_id == user.id).limit(1)):
-        raise HTTPException(409, "This user still has APIs. Delete those first.")
+        raise HTTPException(409, "This user still has APIs. Delete or unassign those first.")
+    db.execute(delete(ProfileAccess).where(ProfileAccess.user_id == user.id))
     svc.end_sessions(db, user)
     db.delete(user)
     db.commit()

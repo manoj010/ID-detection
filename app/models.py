@@ -170,6 +170,8 @@ class Rule(Base):
     pattern: Mapped[str | None] = mapped_column(String(255))
     severity: Mapped[str] = mapped_column(String(8), default="fail")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    # Set when a rule is created specifically for one API (profile); None = global rule.
+    profile_id: Mapped[str | None] = mapped_column(String(32), index=True)
     created_by: Mapped[str | None] = mapped_column(String(191))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -242,6 +244,16 @@ class ProfileKey(Base):
     label: Mapped[str | None] = mapped_column(String(191))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ProfileAccess(Base):
+    """Users granted access to use an API (profile) by a superadmin."""
+
+    __tablename__ = "profile_access"
+
+    profile_id: Mapped[str] = mapped_column(String(32), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class User(Base):

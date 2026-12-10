@@ -7,41 +7,64 @@ DocShield's.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import re
 import time
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 from app.config import Settings
-from app.engines.docshield import FIELD_KEYS, FIELDS_PROMPT, _guidance, normalize_fields, prepare_image
+from app.engines.docshield import _guidance, fields_prompt, fields_schema, normalize_fields
+from app.rules.nepali_digits import PROMPT_DIGIT_GUIDE
 
 SYSTEM_PROMPT = (
     "You are an OCR engine for Nepali identity documents. Transcribe exactly what is printed on the document. "
     "Never correct, translate, convert or guess. Answer with JSON only."
 )
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        **{k: {"type": "string"} for k in FIELD_KEYS},
-        "mrz_lines": {"type": "array", "items": {"type": "string"}},
-        "other_numbers": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": [*FIELD_KEYS, "mrz_lines", "other_numbers"],
-}
+SCHEMA = fields_schema()
 
 
 class OcrError(RuntimeError):
     pass
 
 
+OCR_MIN_SIDE = 1600
+OCR_MAX_SIDE = 2048
+
+
+def prepare_ocr_image(img: Image.Image) -> tuple[str, int, int]:
+    """Upscale small images and sharpen contrast for text reading without altering docshield's forensic image."""
+    w, h = img.size
+    longest = max(w, h) or 1
+    if longest < OCR_MIN_SIDE:
+        scale = min(2.0, OCR_MIN_SIDE / longest)
+    elif longest > OCR_MAX_SIDE:
+        scale = OCR_MAX_SIDE / longest
+    else:
+        scale = 1.0
+    work = img.convert("RGB")
+    if scale != 1.0:
+        cw, ch = max(1, round(w * scale)), max(1, round(h * scale))
+        work = work.resize((cw, ch), Image.LANCZOS)
+    else:
+        cw, ch = w, h
+    work = ImageEnhance.Contrast(work).enhance(1.25)
+    work = ImageEnhance.Sharpness(work).enhance(1.4)
+    buf = io.BytesIO()
+    work.save(buf, format="PNG")
+    return f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}", cw, ch
+
+
 def _prompt(w: int, h: int, doc_type: str | None) -> str:
     return (
         f"The document is expected to be a Nepali identity document; text may be Nepali (Devanagari) and English. "
-        f"{_guidance(doc_type)}\n\nThe image is {w}x{h} pixels. Read the document and return JSON with " + FIELDS_PROMPT
-        + " Copy digits exactly as printed, in whichever script they are printed. Do not judge whether the document is genuine."
+        f"{PROMPT_DIGIT_GUIDE} {_guidance(doc_type)}\n\nThe image is {w}x{h} pixels. Read the document and return JSON with "
+        + fields_prompt(doc_type)
+        + " Copy digits accurately as printed (Devanagari Unicode ०१२३४५६७८९ or English 0-9). Do not judge whether the document is genuine."
     )
 
 
@@ -103,7 +126,7 @@ class OcrClient:
     def read(self, content: bytes, mime: str, img: Image.Image, doc_type: str | None = None) -> dict:
         if not self.configured:
             raise OcrError("The text reader is not set up (turn it on and give it a model name in Settings).")
-        data_url, w, h = prepare_image(content, mime, img)
+        data_url, w, h = prepare_ocr_image(img)
         body = {
             "model": self.s.ocr_model,
             "temperature": 0,
@@ -116,7 +139,7 @@ class OcrClient:
             ],
         }
         if self.s.ocr_structured:
-            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "ocr_fields", "strict": True, "schema": SCHEMA}}
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "ocr_fields", "strict": True, "schema": fields_schema(doc_type)}}
         try:
             with self._client(self.s.ocr_timeout) as c:
                 res = c.post("/v1/chat/completions", json=body)

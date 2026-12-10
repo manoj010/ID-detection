@@ -11,9 +11,9 @@ import unicodedata
 from datetime import date
 from difflib import SequenceMatcher
 
+from app.rules.nepali_digits import to_english_digits
 from app.rules.translit import to_latin
 
-_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
 # A citizenship certificate's number is its document number
@@ -76,7 +76,7 @@ def usable(fields: dict | None, doc_type: str | None) -> dict:
 
 def digits(value) -> str:
     """Devanagari digits to ASCII."""
-    return str(value or "").translate(_DEVANAGARI_DIGITS)
+    return to_english_digits(value)
 
 
 def norm_number(value) -> str:

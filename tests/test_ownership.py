@@ -20,26 +20,71 @@ def as_admin(client):
 
 @pytest.fixture
 def two_users(signed_out):  # noqa: F811
-    """sita and ram, each with a "KYC" API and one check; the admin has one check too."""
+    """sita and ram, each assigned an API by the superadmin and with one check; admin has one check too."""
     client = signed_out
     as_admin(client)
     admin_check = upload_check(client, color=(1, 2, 3), external_ref="cust-1").json()
     for name in ("sita", "ram"):
         assert client.post("/v1/users", json={"username": name, "password": PASSWORD}).status_code == 201
+    # superadmin creates both APIs and assigns access
+    assert client.post("/v1/profiles", json={"name": "KYC", "slug": "kyc", "preset": "kyc", "access_users": ["sita"]}).status_code == 201
+    assert client.post("/v1/profiles", json={"name": "KYC Ram", "slug": "kyc-ram", "preset": "kyc", "access_users": ["ram"]}).status_code == 201
     made = {}
-    for name, color in (("sita", (10, 0, 0)), ("ram", (0, 10, 0))):
+    for name, slug, color in (("sita", "kyc", (10, 0, 0)), ("ram", "kyc-ram", (0, 10, 0))):
         as_user(client, name)
-        api = client.post("/v1/profiles", json={"name": "KYC", "preset": "kyc"}).json()
         check = upload_check(client, color=color, external_ref="cust-1").json()
-        key = client.post(f"/v1/profiles/{api['slug']}/keys", json={}).json()
-        made[name] = {"slug": api["slug"], "check": check["id"], "key": key["key"]}
+        key = client.post(f"/v1/profiles/{slug}/keys", json={}).json()
+        made[name] = {"slug": slug, "check": check["id"], "key": key["key"]}
     return client, made, admin_check["id"]
 
 
-def test_a_taken_slug_gets_the_username(two_users):
-    _, made, _ = two_users
-    assert made["sita"]["slug"] == "kyc"
-    assert made["ram"]["slug"] == "kyc-ram"
+def test_only_superadmin_can_create_edit_or_delete_apis(two_users):
+    client, made, _ = two_users
+    as_user(client, "ram")
+    assert client.post("/v1/profiles", json={"name": "New"}).status_code == 403
+    assert client.put("/v1/profiles/kyc-ram", json={"name": "hacked"}).status_code == 403
+    assert client.delete("/v1/profiles/kyc-ram").status_code == 403
+    assert client.get("/v1/rules").status_code == 403
+
+
+def test_user_with_access_can_add_api_rule_only_without_changing_other_settings(two_users, engines):
+    client, made, _ = two_users
+    as_user(client, "sita")
+    res = client.post("/v1/profiles/kyc/rules", json={
+        "name": "Passport number format", "field": "document_number",
+        "op": "min_length", "pattern": "6", "severity": "fail", "text": "Number too short.",
+    })
+    assert res.status_code == 201, res.text
+    rule_id = res.json()["rule"]["id"]
+    # runs on sita's API only
+    engines.docshield.result["fields"] = {"full_name_en": "Ram", "document_number": "123"}
+    bad = upload_check(client, color=(20, 0, 0)).json()
+    assert bad["verdict"] == "suspected_fake"
+    assert any("Number too short." in i["detail"] for i in bad["rules"]["fields"]["issues"])
+
+    # ram's API does not see sita's custom rule
+    as_user(client, "ram")
+    ram_rules = client.get("/v1/profiles/kyc-ram").json()["rules"]
+    assert all(r["id"] != rule_id for r in ram_rules)
+    ram_check = upload_check(client, color=(21, 0, 0)).json()
+    assert not any("Number too short." in i["detail"] for i in ram_check["rules"]["fields"]["issues"])
+
+    # sita cannot delete global rules, only her own API rule
+    as_user(client, "sita")
+    global_id = next(r["id"] for r in client.get("/v1/profiles/kyc").json()["rules"] if not r["own_to_api"])
+    assert client.delete(f"/v1/profiles/kyc/rules/{global_id}").status_code == 404
+    assert client.delete(f"/v1/profiles/kyc/rules/{rule_id}").status_code == 200
+
+
+def test_superadmin_can_assign_api_access_to_multiple_users(two_users):
+    client, _, _ = two_users
+    as_admin(client)
+    res = client.put("/v1/profiles/kyc", json={"access_users": ["sita", "ram"]})
+    assert res.status_code == 200
+    assert res.json()["access_users"] == ["ram", "sita"]
+    as_user(client, "ram")
+    assert sorted(p["slug"] for p in client.get("/v1/profiles").json()["items"]) == ["kyc", "kyc-ram"]
+    assert upload_check(client, color=(30, 0, 0), profile="kyc").status_code == 201
 
 
 def test_a_user_sees_only_their_own(two_users):
@@ -61,8 +106,8 @@ def test_a_user_sees_only_their_own(two_users):
         assert client.post(f"/v1/checks/{check_id}/review", json=review).status_code == 404
     for slug in ("kyc", "default"):
         assert client.get(f"/v1/profiles/{slug}").status_code == 404
-        assert client.put(f"/v1/profiles/{slug}", json={"name": "mine now"}).status_code == 404
-        assert client.delete(f"/v1/profiles/{slug}").status_code == 404
+        assert client.put(f"/v1/profiles/{slug}", json={"name": "mine now"}).status_code == 403
+        assert client.delete(f"/v1/profiles/{slug}").status_code == 403
         assert client.get(f"/v1/profiles/{slug}/keys").status_code == 404
         assert client.post(f"/v1/profiles/{slug}/keys", json={}).status_code == 404
     refused = upload_check(client, color=(5, 5, 5), profile="kyc")
@@ -73,8 +118,10 @@ def test_the_admin_sees_everything_and_who_owns_it(two_users):
     client, _, _ = two_users
     as_admin(client)
     assert client.get("/v1/checks").json()["total"] == 3
-    owners = {p["slug"]: p["owner"] for p in client.get("/v1/profiles").json()["items"]}
-    assert owners == {"default": None, "kyc": "sita", "kyc-ram": "ram"}
+    items = {p["slug"]: p for p in client.get("/v1/profiles").json()["items"]}
+    assert {s: p["owner"] for s, p in items.items()} == {"default": None, "kyc": "sita", "kyc-ram": "ram"}
+    assert all(p["checks"] == 1 and p["checks_this_month"] == 1 and p["last_used_at"] for p in items.values())
+    assert items["default"]["keys"] == 0 and items["kyc"]["keys"] == 1 and items["kyc-ram"]["keys"] == 1
 
 
 def test_a_user_without_an_api_cannot_check(signed_out):  # noqa: F811

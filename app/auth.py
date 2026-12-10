@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.models import Profile, User
+from app.models import Profile, ProfileAccess, User
 from app.services import profiles, users
 
 log = logging.getLogger("id-verify")
@@ -46,7 +46,9 @@ def visible_profiles(db: Session, principal: Principal) -> list[str] | None:
         return None
     if principal.profile is not None:
         return [principal.profile.id]
-    return list(db.scalars(select(Profile.id).where(Profile.owner_id == principal.user.id)).all())
+    owned = set(db.scalars(select(Profile.id).where(Profile.owner_id == principal.user.id)).all())
+    shared = set(db.scalars(select(ProfileAccess.profile_id).where(ProfileAccess.user_id == principal.user.id)).all())
+    return list(owned | shared)
 
 
 def can_see(db: Session, principal: Principal, profile_id: str | None) -> bool:

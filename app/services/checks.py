@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app import storage
 from app.config import get_settings
 from app.engines import get_engines
-from app.engines.docshield import drop_unprinted
+from app.engines.docshield import drop_unprinted, drop_unprinted_claims
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Profile, Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
@@ -288,8 +288,8 @@ def process_check(db: Session, check: Check) -> Check:
                 ocr_error = str(exc)
 
     fix_regions(docshield, face, check.width, check.height)
-    for reading in (docshield, ocr):
-        drop_unprinted((reading or {}).get("fields"), hint)
+    drop_unprinted_claims(docshield, hint)
+    drop_unprinted((ocr or {}).get("fields"), hint)
     ds_fields = (docshield or {}).get("fields")
     # Both readers: compare them, and use the merged fields for the rules. Otherwise DocShield's alone.
     ocr_result = None

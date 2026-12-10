@@ -21,11 +21,11 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.models import Check, Profile, ProfileKey, Rule, Template, utcnow
+from app.models import Check, Profile, ProfileAccess, ProfileKey, Rule, Template, User, utcnow
 from app.services import confidence
 
 DEFAULT_SLUG = "default"
@@ -71,6 +71,79 @@ def seed_defaults(db: Session) -> Profile:
 
 def default_profile(db: Session) -> Profile:
     return db.scalars(select(Profile).where(Profile.is_default.is_(True))).first() or seed_defaults(db)
+
+
+def resolve_users(db: Session, refs: list[str] | None) -> list[User]:
+    """Resolve usernames or user ids to User rows. Raises ValueError for any unknown user."""
+    seen: list[User] = []
+    seen_ids: set[str] = set()
+    for raw in refs or []:
+        ref = str(raw or "").strip()
+        if not ref:
+            continue
+        user = db.get(User, ref) or db.scalars(select(User).where(User.username == ref.lower())).first()
+        if user is None:
+            raise ValueError(f"Unknown user '{ref}'.")
+        if user.id not in seen_ids:
+            seen_ids.add(user.id)
+            seen.append(user)
+    return seen
+
+
+def access_usernames(db: Session, profile: Profile) -> list[str]:
+    """Usernames granted access to `profile` (owner plus ProfileAccess rows)."""
+    ids: set[str] = set(db.scalars(select(ProfileAccess.user_id).where(ProfileAccess.profile_id == profile.id)).all())
+    if profile.owner_id:
+        ids.add(profile.owner_id)
+    if not ids:
+        return []
+    return sorted(db.scalars(select(User.username).where(User.id.in_(ids))).all())
+
+
+def set_access(db: Session, profile: Profile, refs: list[str] | None) -> list[str]:
+    """Replace who has access to `profile`. Returns the assigned usernames."""
+    users = resolve_users(db, refs)
+    db.execute(delete(ProfileAccess).where(ProfileAccess.profile_id == profile.id))
+    for u in users:
+        db.add(ProfileAccess(profile_id=profile.id, user_id=u.id))
+    profile.owner_id = users[0].id if users else None
+    return [u.username for u in users]
+
+
+def add_profile_rule(db: Session, profile: Profile, data: dict, created_by: str | None = None) -> Rule:
+    """Create a field rule scoped to `profile` and enable it on that profile only."""
+    from app.services import instructions
+
+    cleaned = instructions.clean({**data, "kind": "field"})
+    cleaned.pop("created_by", None)
+    cleaned.pop("enabled", None)
+    cleaned.pop("profile_id", None)
+    rule = Rule(**cleaned, enabled=False, profile_id=profile.id, created_by=created_by)
+    db.add(rule)
+    db.flush()
+    ov = dict(profile.overrides or {})
+    rules_ov = dict(ov.get("rules") or {})
+    rules_ov[rule.id] = {"enabled": True}
+    ov["rules"] = rules_ov
+    profile.overrides = ov
+    return rule
+
+
+def remove_profile_rule(db: Session, profile: Profile, rule_id: str) -> None:
+    """Delete a rule scoped to `profile`. Raises ValueError if not found or global."""
+    rule = db.get(Rule, rule_id)
+    if rule is None or rule.profile_id != profile.id:
+        raise ValueError("Rule not found on this API.")
+    ov = dict(profile.overrides or {})
+    rules_ov = dict(ov.get("rules") or {})
+    if rule.id in rules_ov:
+        rules_ov.pop(rule.id, None)
+        if rules_ov:
+            ov["rules"] = rules_ov
+        else:
+            ov.pop("rules", None)
+        profile.overrides = ov
+    db.delete(rule)
 
 
 def by_slug(db: Session, slug: str | None) -> Profile | None:
@@ -285,15 +358,22 @@ def describe(db: Session, profile: Profile) -> dict:
         face[name] = {"default": getattr(base, attr), "value": getattr(eff.settings, attr),
                       "overridden": name in (ov.get("face") or {}), "min": lo, "max": hi}
     rules = []
-    for r in db.scalars(select(Rule).where(Rule.kind == "field").order_by(Rule.created_at, Rule.name)).all():
+    q = (
+        select(Rule)
+        .where(Rule.kind == "field", or_(Rule.profile_id.is_(None), Rule.profile_id == profile.id))
+        .order_by(Rule.created_at, Rule.name)
+    )
+    for r in db.scalars(q).all():
         o = (ov.get("rules") or {}).get(r.builtin_key or r.id, {})
-        rules.append({"key": r.builtin_key or r.id, "name": r.name, "op": r.op, "field": r.field, "doc_type": r.doc_type,
+        rules.append({"key": r.builtin_key or r.id, "id": r.id, "name": r.name, "op": r.op, "field": r.field,
+                      "doc_type": r.doc_type, "text": r.text, "own_to_api": r.profile_id == profile.id,
                       "default_enabled": r.enabled, "enabled": o.get("enabled", r.enabled),
                       "default_pattern": r.pattern, "pattern": o.get("pattern", r.pattern),
                       "default_severity": r.severity, "severity": o.get("severity", r.severity),
                       "overridden": bool(o)})
     return {
         "slug": profile.slug, "name": profile.name, "is_default": profile.is_default,
+        "access_users": access_usernames(db, profile),
         "confidence": conf, "face": face, "rules": rules,
         "doc_types": {"all": DOC_TYPES, "allowed": eff.doc_types},
         "ocr_enabled": {"default": base.ocr_enabled, "value": eff.settings.ocr_enabled, "overridden": "ocr_enabled" in ov},

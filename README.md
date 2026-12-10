@@ -25,15 +25,21 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 
 ## Parts you work with
 
-- **API** (`/v1/...`, docs at `/docs`): send one image (`/v1/checks`) or a document plus a selfie (`/v1/checks/batch`), read results, list customers.
-- **Admin UI** (the home page, `http://localhost:8100`): run checks, review flagged ones, see customers, edit rules, change settings (DocShield address and so on) without touching files, manage profiles, start training. The header shows live online/offline lights for the database, DocShield and the models.
-- **Profiles**: one set of settings per use case. A KYC profile can need age 16 and 90% confidence while an insurance profile needs more or less, each with its own API key. See [docs/PROFILES.md](docs/PROFILES.md).
-- **Training**: staff decisions and admin uploads are kept as labelled images; an admin starts training from the UI, and a new model goes live only if it beats the active one.
+- **API** (`/v1/...`, docs at `/docs`): send one image (`/v1/checks`) or a batch of documents and selfies (`/v1/checks/batch`), read results, list customers, manage APIs/keys, and view stats/reports.
+- **Web UI** (the home page, `http://localhost:8100`):
+  - **Overview:** Dashboard, Results (with CSV export), and Reports (printable / PDF and CSV).
+  - **Verify:** Check documents (drag-and-drop multiple images and selfies), Review flagged checks, and Customers (side-by-side history).
+  - **Setup:** Rules, APIs (per-use-case keys and setting overrides), and Templates.
+  - **Models:** Training runs, labelled samples, and active model versions.
+  - **System:** Settings (DocShield URL, text reader, sign-up switch, data reset), Users, Plans, and My account.
+  The top bar shows live status lights for the database, DocShield, and the models.
+- **Accounts, APIs, and Plans:** A super admin creates, configures, and assigns APIs to users (started from admin-managed templates or platform defaults), with isolated API keys and customer records. Assigned users can use their APIs, manage keys, and add custom field rules for an API, while global rules, confidence bars, templates, users, and plans remain superadmin-managed. See [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
+- **Training:** Approved staff decisions and admin uploads are kept as labelled images; an admin starts training from the UI, and a new model goes live only if it beats the active one. Helper scripts in `scripts/` (`build_np_dataset.py`, `train_np.py`) support person-grouped training on the Nepali dataset.
 
 ## Requirements
 
 - Docker (Desktop on Windows/macOS, Engine on Linux). This is all you need for the recommended setup.
-- The model files (about 900 MB, not in git): [download the model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing).
+- The model files (about 970 MB, not in git): [download the model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing).
 - A DocShield server (LM Studio running `docshield-7b`, local or through a tunnel). Without it the image and rule checks still run, but the text check is off and results are `inconclusive`.
 
 | Doc | What's in it |
@@ -45,20 +51,21 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 | [docs/OCR.md](docs/OCR.md) | The text reader: a second model that reads the card, compared with DocShield |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Changing the DocShield URL and other options from the Settings tab |
 | [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
-| [docs/PROFILES.md](docs/PROFILES.md) | One set of settings per use case (KYC, insurance...): own API keys, confidence bars, minimum age, document types |
-| [Model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) | Download (about 900 MB): the DocuGuard and InsightFace files plus install scripts. Unzip into the project folder |
+| [docs/ACCOUNTS.md](docs/ACCOUNTS.md) | Users, roles, APIs, templates, plans, limits, dashboard, and reports |
+| [Model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) | Download (about 970 MB): DocuGuard, InsightFace, and Nepali model/dataset files plus install scripts. Unzip into the project folder |
 | [models/README.md](models/README.md) | The DocuGuard files, with checksums |
 
 ## Folder layout
 
 ```
-app/        API code (engines, rules, services, routes)
-ui/         admin UI served at /ui
+app/        API code (engines, rules, services, routes, migrations)
+ui/         web UI served at / (/ui still works)
+scripts/    dataset builder and person-grouped trainer (build_np_dataset.py, train_np.py)
 tests/      pytest suite
 docs/       documentation
 model-pack/ appears when you unzip the downloaded model pack (not in git)
 models/     DocuGuard model files, filled by model-pack/install (not in git)
-storage/    uploads, training images, trained models (created on start, not in git)
+storage/    uploads, training images, trained models, InsightFace (created on start, not in git)
 ```
 
 ## Run
@@ -118,4 +125,4 @@ trainer from it and runs the trained model files.
 
 ## Sign in
 
-The web UI needs an account. The first start creates `superadmin` with the password `superadmin`: change it under **My account** before anyone else can reach the server. A superadmin adds other users there (a *user* can check, review and look up customers). API callers send `X-API-Key` as before; without a key or a sign-in the API answers 401 (set `LOGIN_REQUIRED=false` to leave a local, key-less server open).
+The web UI needs an account. The first start creates `superadmin` with the password `superadmin`: change it under **My account** before anyone else can reach the server. A super admin adds users under **System > Users** (or can enable public sign-up in **Settings**). API callers send `X-API-Key` (created under **Setup > APIs**, or `API_KEY`); without a key or a sign-in the API answers 401 (set `LOGIN_REQUIRED=false` to leave a local, key-less server open).

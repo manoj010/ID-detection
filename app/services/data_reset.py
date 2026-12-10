@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import ApiRequest, Check, ConfidenceRule, Profile, ProfileKey, Rule, Setting, Template, TrainedModel, TrainingRun, TrainingSample
+from app.models import ApiRequest, Check, ConfidenceRule, Profile, ProfileAccess, ProfileKey, Rule, Setting, Template, TrainedModel, TrainingRun, TrainingSample
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def reset(db: Session, include_config: bool = False) -> dict:
     for model in (TrainingSample, TrainedModel, TrainingRun, Check, ApiRequest):
         db.execute(delete(model))
     if include_config:
-        for model in (Rule, ConfidenceRule, Setting, ProfileKey, Template):
+        for model in (Rule, ConfidenceRule, Setting, ProfileAccess, ProfileKey, Template):
             db.execute(delete(model))
         db.execute(delete(Profile).where(Profile.is_default.is_(False)))
         db.execute(update(Profile).values(overrides={}))

@@ -3,7 +3,7 @@
 import httpx
 
 from app.config import Settings
-from app.engines.ocr import OcrClient, OcrError, parse_fields
+from app.engines.ocr import OcrClient, OcrError, parse_fields, prepare_ocr_image
 from app.services.ocr_compare import compare, norm
 from tests.conftest import CLIENT, png, upload_check
 
@@ -68,6 +68,14 @@ def test_reads_fields_and_falls_back_to_the_docshield_server_and_key():
     assert out["fields"]["full_name_en"] == "Manoj Ale" and out["fields"]["other_numbers"] == ["1"]
     assert seen["url"] == "http://lm.test/v1/chat/completions" and seen["auth"] == "Bearer tok"
     assert '"qwen-vl"' in seen["body"] and "OCR engine" in seen["body"]
+
+
+def test_prepare_ocr_image_upscales_small_and_caps_large():
+    from PIL import Image
+    _, w1, h1 = prepare_ocr_image(Image.new("RGB", (400, 250)))
+    assert (w1, h1) == (800, 500)
+    _, w2, h2 = prepare_ocr_image(Image.new("RGB", (3000, 2000)))
+    assert (w2, h2) == (2048, 1365)
 
 
 def test_reader_errors_are_clear():

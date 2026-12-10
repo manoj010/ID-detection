@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from app.engines.docshield import FIELD_KEYS
 from app.rules.bs_calendar import bs_text_to_ad
 from app.rules.fields import resolved_date
+from app.rules.nepali_digits import to_english_digits
 from app.models import Rule
 
 KINDS = ("prompt", "field")
@@ -247,14 +248,7 @@ _PLACEHOLDER_WORDS = re.compile(r"\b(x{3,}|sample|specimen|dummy|lorem|ipsum|tes
 
 def _digits(value: str) -> str:
     """The digits in a value, Devanagari ones turned into 0-9."""
-    out = []
-    for ch in value:
-        if ch.isdigit():
-            try:
-                out.append(str(unicodedata.digit(ch)))
-            except ValueError:
-                pass
-    return "".join(out)
+    return "".join(ch for ch in to_english_digits(value) if ch.isascii() and ch.isdigit())
 
 
 def is_placeholder(value: str) -> bool:

@@ -8,8 +8,9 @@ Dates outside the table give None rather than a guess.
 from __future__ import annotations
 
 import re
-import unicodedata
 from datetime import date, timedelta
+
+from app.rules.nepali_digits import to_english_digits
 
 EPOCH_AD = date(1943, 4, 14)  # B.S. 2000-01-01
 FIRST_YEAR, LAST_YEAR = 2000, 2090
@@ -111,16 +112,7 @@ MONTH_DAYS = {
 
 def _digits(text: str) -> str:
     """Devanagari digits turned into 0-9 (other characters kept)."""
-    out = []
-    for ch in text:
-        if ch.isdigit():
-            try:
-                out.append(str(unicodedata.digit(ch)))
-                continue
-            except ValueError:
-                pass
-        out.append(ch)
-    return "".join(out)
+    return to_english_digits(text)
 
 
 def parse_bs(text: str | None) -> tuple[int, int, int] | None:
@@ -164,3 +156,24 @@ def ad_to_bs(ad: date) -> tuple[int, int, int] | None:
 def bs_text_to_ad(text: str | None) -> date | None:
     parsed = parse_bs(text)
     return bs_to_ad(*parsed) if parsed else None
+
+
+def explain_bs_error(text: str | None) -> str | None:
+    """Why a non-empty B.S. date is impossible, or None if valid (or merely outside the 2000-2090 table)."""
+    raw = str(text or "").strip()
+    if not raw or parse_bs(raw) is not None:
+        return None
+    nums = re.findall(r"\d+", _digits(raw))
+    if len(nums) >= 3 and (len(nums[0]) == 4 or len(nums[2]) == 4):
+        a, b, c = (int(n) for n in nums[:3])
+        y, m, d = (a, b, c) if len(nums[0]) == 4 else (c, b, a)
+        if not (1 <= m <= 12):
+            return f"impossible month {m:02d} (B.S. months are 01-12)"
+        if y in MONTH_DAYS and not (1 <= d <= MONTH_DAYS[y][m - 1]):
+            return f"impossible day {d:02d} (month {m:02d} of {y} B.S. has {MONTH_DAYS[y][m - 1]} days)"
+        if not (1 <= d <= 32):
+            return f"impossible day {d:02d} (B.S. days are 01-32)"
+        if not (1900 <= y <= 2150):
+            return f"implausible year {y}"
+        return None
+    return "not a valid B.S. date (expected YYYY-MM-DD with month 01-12 and day 01-32)"

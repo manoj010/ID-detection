@@ -37,6 +37,30 @@ def test_docshield_structured_answer():
     assert out["regions"] == [{"label": "Photo", "reason": "pasted", "left": 10.0, "top": 20.0, "width": 40.0, "height": 40.0}]
 
 
+def test_docshield_national_id_omits_parent_fields_from_schema_and_strips_claims():
+    seen = {}
+
+    def handler(req: httpx.Request):
+        seen["body"] = json.loads(req.content)
+        answer = {
+            "verdict": "fake",
+            "confidence": 95,
+            "summary": "The mother's name field is wrong.",
+            "real_indicators": [",", "father_name_en: '922-431-7975'", "Chip is visible."],
+            "fake_indicators": ["The father's name field is a number."],
+            "suspicious_regions": [
+                {"label": "Mother's Name Field", "reason": "Date where mother's name expected.", "x1": 10, "y1": 10, "x2": 50, "y2": 30},
+            ],
+            "fields": {"document_kind": "Nepal National Identity Card", "full_name_en": "Dorje Sherpa"},
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
+
+    out = make_client(handler).analyze(b"bytes", "image/png", Image.new("RGB", (100, 50)), doc_type="national_id_front")
+    props = seen["body"]["response_format"]["json_schema"]["schema"]["properties"]["fields"]["properties"]
+    assert "father_name" not in props and "mother_name" not in props
+    assert out["regions"] == [] and out["fake_indicators"] == [] and out["real_indicators"] == ["Chip is visible."]
+
+
 def test_docshield_free_text_answer():
     def handler(req):
         return httpx.Response(200, json={"choices": [{"message": {"content": "Looks manipulated, 70% sure"}}]})

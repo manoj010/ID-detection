@@ -61,7 +61,7 @@ def _profile_for(db: Session, principal: Principal, slug: str | None):
     else:
         mine = visible_profiles(db, principal)
         if not mine:
-            raise HTTPException(422, "Create an API first: documents are checked under one of your APIs.")
+            raise HTTPException(422, "No API assigned: ask the administrator to give you access to an API first.")
         if len(mine) > 1:
             raise HTTPException(422, "You have several APIs: say which one with the profile field.")
         profile = db.get(Profile, mine[0])
@@ -85,7 +85,7 @@ def create_check(
     principal: Principal = Depends(require_key),
 ):
     prof = _profile_for(db, principal, profile)
-    with usage.metered(db, prof, _source(principal), 1, status=202 if mode == "async" else 201):
+    with usage.metered(db, prof, _source(principal), 1, status=202 if mode == "async" else 201, actor=principal.user):
         _accepts(db, prof, [doc_type])
         content = read_upload(image)
         callback_url = (callback_url or "").strip() or None
@@ -124,7 +124,7 @@ def create_batch(
     prof = _profile_for(db, principal, profile)
     ref = (external_ref or "").strip()[:191] or f"person-{uuid.uuid4().hex[:8]}"
     created = []
-    with usage.metered(db, prof, _source(principal), len(images), status=202):
+    with usage.metered(db, prof, _source(principal), len(images), status=202, actor=principal.user):
         _accepts(db, prof, types)
         items = [(read_upload(img), t) for img, t in zip(images, types)]
         items.sort(key=lambda it: it[1] in faces_svc.PHOTO_ONLY_TYPES)  # stable: photos last

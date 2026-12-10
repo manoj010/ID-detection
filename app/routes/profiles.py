@@ -2,18 +2,18 @@
 
 A user sees and changes only their own; the super admin sees all of them."""
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, can_see, staff_only, visible_profiles
+from app.auth import Principal, admin_only, can_see, staff_only, visible_profiles
 from app.db import get_db
-from app.models import Check, Profile, ProfileKey, Template, User
-from app.services import profiles as svc
-from app.services.checks import iso
+from app.models import ApiRequest, Check, Profile, ProfileAccess, ProfileKey, Rule, Template, User
+from app.services import instructions, profiles as svc, usage
+from app.services.checks import DOC_TYPES, iso
 
 router = APIRouter(prefix="/v1/profiles", tags=["profiles"])
 
@@ -23,11 +23,24 @@ class ProfileIn(BaseModel):
     slug: Optional[str] = Field(None, description="Short id, e.g. kyc. Made from the name when empty. Cannot change later.")
     preset: Optional[str] = Field(None, description="Template to start from, e.g. kyc (see /v1/profiles/presets)")
     overrides: Optional[dict] = None
+    access_users: Optional[list[str]] = Field(None, description="Usernames or user ids given access to this API")
 
 
 class ProfilePatch(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=191)
     overrides: Optional[dict] = Field(None, description="Replaces the profile's overrides ({} = follow the defaults)")
+    access_users: Optional[list[str]] = Field(None, description="Replaces which users have access to this API")
+
+
+class ApiRuleIn(BaseModel):
+    name: str = Field(max_length=191)
+    doc_type: Optional[str] = None
+    text: str = ""
+    field: Optional[str] = None
+    op: Optional[str] = None
+    pattern: Optional[str] = Field(None, max_length=255)
+    severity: Literal["fail", "warn", "note"] = "fail"
+    created_by: Optional[str] = None
 
 
 class KeyIn(BaseModel):
@@ -43,17 +56,63 @@ def _get(db: Session, slug: str, principal: Principal) -> Profile:
 
 @router.get("")
 def list_profiles(db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
+    since = usage.month_start()
     keys = dict(db.execute(select(ProfileKey.profile_id, func.count()).group_by(ProfileKey.profile_id)).all())
     checks = dict(db.execute(select(Check.profile_id, func.count()).group_by(Check.profile_id)).all())
+    month_checks = dict(db.execute(
+        select(ApiRequest.profile_id, func.coalesce(func.sum(ApiRequest.units), 0))
+        .where(ApiRequest.profile_id.is_not(None), ApiRequest.created_at >= since)
+        .group_by(ApiRequest.profile_id)
+    ).all())
+    last_key = dict(db.execute(
+        select(ProfileKey.profile_id, func.max(ProfileKey.last_used_at)).group_by(ProfileKey.profile_id)
+    ).all())
+    last_req = dict(db.execute(
+        select(ApiRequest.profile_id, func.max(ApiRequest.created_at))
+        .where(ApiRequest.profile_id.is_not(None))
+        .group_by(ApiRequest.profile_id)
+    ).all())
+    last_check = dict(db.execute(
+        select(Check.profile_id, func.max(Check.created_at))
+        .where(Check.profile_id.is_not(None))
+        .group_by(Check.profile_id)
+    ).all())
     q = select(Profile).order_by(Profile.is_default.desc(), Profile.name)
     mine = visible_profiles(db, principal)
     if mine is not None:
         q = q.where(Profile.id.in_(mine))
     rows = db.scalars(q).all()
-    owners = dict(db.execute(select(User.id, User.username)).all()) if principal.is_admin else {}
-    return {"items": [{"slug": p.slug, "name": p.name, "is_default": p.is_default, "keys": keys.get(p.id, 0),
-                       "owner": owners.get(p.owner_id),
-                       "checks": checks.get(p.id, 0), "changed": sorted(p.overrides or {})} for p in rows]}
+    users_by_id = dict(db.execute(select(User.id, User.username)).all()) if principal.is_admin else {}
+    access_by_profile: dict[str, list[str]] = {}
+    if principal.is_admin:
+        for pid, uid in db.execute(select(ProfileAccess.profile_id, ProfileAccess.user_id)).all():
+            if uid in users_by_id:
+                access_by_profile.setdefault(pid, []).append(users_by_id[uid])
+
+    def _last_used(profile_id: str):
+        times = [t for t in (last_key.get(profile_id), last_req.get(profile_id), last_check.get(profile_id)) if t]
+        return iso(max(times)) if times else None
+
+    def _access_list(p: Profile) -> list[str]:
+        if not principal.is_admin:
+            return []
+        names = set(access_by_profile.get(p.id, []))
+        if p.owner_id and p.owner_id in users_by_id:
+            names.add(users_by_id[p.owner_id])
+        return sorted(names)
+
+    return {"items": [{
+        "slug": p.slug,
+        "name": p.name,
+        "is_default": p.is_default,
+        "keys": keys.get(p.id, 0),
+        "owner": users_by_id.get(p.owner_id),
+        "access_users": _access_list(p),
+        "checks": checks.get(p.id, 0),
+        "checks_this_month": int(month_checks.get(p.id, 0)),
+        "last_used_at": _last_used(p.id),
+        "changed": sorted(p.overrides or {}),
+    } for p in rows]}
 
 
 @router.get("/presets")
@@ -63,18 +122,22 @@ def presets(db: Session = Depends(get_db)):
     return {t.slug: {"name": t.name, "overrides": t.overrides} for t in rows}
 
 
+@router.get("/rule-options")
+def rule_options():
+    """Field rule options for users adding rules to an assigned API."""
+    return {
+        "doc_types": DOC_TYPES,
+        "fields": instructions.RULE_FIELDS,
+        "ops": {k: {"help": v[0], "needs_value": v[1]} for k, v in instructions.OPS.items()},
+        "severities": list(instructions.SEVERITIES),
+    }
+
+
 @router.post("", status_code=201)
-def create_profile(body: ProfileIn, db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
+def create_profile(body: ProfileIn, db: Session = Depends(get_db), principal: Principal = Depends(admin_only)):
     try:
         slug = svc.clean_slug(body.slug or body.name)
-        owner = None if principal.is_admin else principal.user
-        if owner and owner.max_apis is not None:
-            have = db.scalar(select(func.count()).select_from(Profile).where(Profile.owner_id == owner.id)) or 0
-            if have >= owner.max_apis:
-                raise HTTPException(403, f"Your plan allows {owner.max_apis} API(s). Delete one or ask for a bigger plan.")
-        if owner:
-            slug = svc.free_slug(db, slug, owner.username)  # never says what other users have
-        elif svc.by_slug(db, slug):
+        if svc.by_slug(db, slug):
             raise ValueError(f"A profile '{slug}' already exists.")
         overrides = body.overrides
         if body.preset:
@@ -83,10 +146,14 @@ def create_profile(body: ProfileIn, db: Session = Depends(get_db), principal: Pr
                 raise ValueError(f"No template '{body.preset}'.")
             overrides = {**svc.copy_of(db, template), **(overrides or {})}
         profile = Profile(slug=slug, name=body.name.strip(), is_default=False, overrides=svc.validate(db, overrides),
-                          owner_id=owner.id if owner else None)
+                          owner_id=None)
+        db.add(profile)
+        db.flush()
+        if body.access_users:
+            svc.set_access(db, profile, body.access_users)
     except ValueError as exc:
+        db.rollback()
         raise HTTPException(422, str(exc))
-    db.add(profile)
     db.commit()
     return svc.describe(db, profile)
 
@@ -98,7 +165,7 @@ def get_profile(slug: str, db: Session = Depends(get_db), principal: Principal =
 
 @router.put("/{slug}")
 def update_profile(slug: str, body: ProfilePatch, db: Session = Depends(get_db),
-                   principal: Principal = Depends(staff_only)):
+                   principal: Principal = Depends(admin_only)):
     profile = _get(db, slug, principal)
     if profile.is_default:
         raise HTTPException(422, "The default profile is the defaults themselves: change them in the Rules and Settings tabs.")
@@ -112,23 +179,56 @@ def update_profile(slug: str, body: ProfilePatch, db: Session = Depends(get_db),
             profile.overrides = fresh
         if body.name is not None:
             profile.name = body.name.strip()
+        if body.access_users is not None:
+            svc.set_access(db, profile, body.access_users)
     except ValueError as exc:
+        db.rollback()
         raise HTTPException(422, str(exc))
     db.commit()
     return svc.describe(db, profile)
 
 
 @router.delete("/{slug}")
-def delete_profile(slug: str, db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
+def delete_profile(slug: str, db: Session = Depends(get_db), principal: Principal = Depends(admin_only)):
     profile = _get(db, slug, principal)
     if profile.is_default:
         raise HTTPException(409, "The default profile cannot be deleted.")
     n = db.scalar(select(func.count()).select_from(Check).where(Check.profile_id == profile.id)) or 0
     if n:
         raise HTTPException(409, f"This profile has {n} check(s). Delete them first (the data is kept apart per profile).")
-    for key in db.scalars(select(ProfileKey).where(ProfileKey.profile_id == profile.id)).all():
-        db.delete(key)
+    db.execute(delete(ProfileAccess).where(ProfileAccess.profile_id == profile.id))
+    db.execute(delete(Rule).where(Rule.profile_id == profile.id))
+    db.execute(delete(ProfileKey).where(ProfileKey.profile_id == profile.id))
     db.delete(profile)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.post("/{slug}/rules", status_code=201)
+def add_profile_rule(slug: str, body: ApiRuleIn, db: Session = Depends(get_db),
+                     principal: Principal = Depends(staff_only)):
+    """Add a field rule scoped to this API only (available to users with access and superadmins)."""
+    profile = _get(db, slug, principal)
+    if profile.is_default and not principal.is_admin:
+        raise HTTPException(403, "Only a superadmin can add rules to the default profile.")
+    who = principal.user.username if principal.user else body.created_by
+    try:
+        rule = svc.add_profile_rule(db, profile, body.model_dump(), created_by=who)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc))
+    db.commit()
+    return {"rule": instructions.serialize(rule), "profile": svc.describe(db, profile)}
+
+
+@router.delete("/{slug}/rules/{rule_id}")
+def delete_profile_rule(slug: str, rule_id: str, db: Session = Depends(get_db),
+                        principal: Principal = Depends(staff_only)):
+    profile = _get(db, slug, principal)
+    try:
+        svc.remove_profile_rule(db, profile, rule_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
     db.commit()
     return {"deleted": True}
 
@@ -146,7 +246,21 @@ def create_key(slug: str, body: KeyIn, db: Session = Depends(get_db), principal:
     """The key is in this answer only: it cannot be shown again."""
     row, plain = svc.create_key(db, _get(db, slug, principal), body.label)
     return {"id": row.id, "key": plain, "prefix": row.prefix, "label": row.label,
+            "created_at": iso(row.created_at), "last_used_at": iso(row.last_used_at),
             "note": "Copy it now. Only its hash is stored."}
+
+
+@router.patch("/{slug}/keys/{key_id}")
+def update_key_label(slug: str, key_id: str, body: KeyIn, db: Session = Depends(get_db),
+                     principal: Principal = Depends(staff_only)):
+    profile = _get(db, slug, principal)
+    row = db.get(ProfileKey, key_id)
+    if row is None or row.profile_id != profile.id:
+        raise HTTPException(404, "Key not found")
+    row.label = (body.label or "").strip()[:191] or None
+    db.commit()
+    return {"id": row.id, "prefix": row.prefix, "label": row.label,
+            "created_at": iso(row.created_at), "last_used_at": iso(row.last_used_at)}
 
 
 @router.delete("/{slug}/keys/{key_id}")

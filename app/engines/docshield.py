@@ -18,6 +18,7 @@ import httpx
 from PIL import Image
 
 from app.config import Settings
+from app.rules.nepali_digits import PROMPT_DIGIT_GUIDE, to_english_digits
 
 SYSTEM_PROMPT = (
     "You are DocShield, an image forensics expert. Analyze the image for authenticity: "
@@ -27,6 +28,7 @@ SYSTEM_PROMPT = (
 NEPAL_CONTEXT = (
     "The document is expected to be a Nepali identity document. Text may be in Nepali (Devanagari) and English. "
     "Dates may be in Bikram Sambat (B.S.), which runs about 56-57 years ahead of A.D. "
+    f"{PROMPT_DIGIT_GUIDE} "
     "Signs of forgery to look for: a photo whose edges, lighting, focus or resolution differ from the card around it; "
     "text or digits whose font, ink, size, spacing or alignment differ from neighbouring text; "
     "stamps, seals or signatures that look pasted, duplicated, too clean, or cut off unnaturally; "
@@ -100,9 +102,13 @@ SIDE_GUIDANCE = {
     "national_id_front": (
         "The front prints the holder's photo, a small grey ghost photo of the same person, a chip, the National "
         "Identity Number (NIN), the name (some cards print surname and given name separately: full_name_en is "
-        "given name followed by surname), date of birth in B.S. (Devanagari, next to जन्म मिति) and in A.D., sex, "
-        "and the date of issue (often A.D.). A printed photo, ghost photo, chip and printed signature are normal. "
-        "document_number is the NIN."
+        "given name followed by surname), BOTH dates of birth side by side — the B.S. date in Devanagari next to "
+        "'जन्म मिति' (put in date_of_birth_bs) AND the A.D. date in English next to 'DATE OF BIRTH' (put in "
+        "date_of_birth_ad; always read both when both are printed), sex ('SEX' into gender), and the date of issue "
+        "next to 'DATE OF ISSUE' in A.D. (put in issue_date_ad; it does NOT print a B.S. issue date, so leave "
+        "issue_date_bs empty). A printed photo, ghost photo, chip and printed signature are normal. It does NOT "
+        "print father's, mother's or grandfather's names, birth place, or MRZ lines — never expect them or treat "
+        "other fields (like sex or date of birth) as missing parent names. document_number is the NIN."
     ),
     "national_id_back": (
         "The back prints the permanent address, citizenship type (e.g. वंशज), the citizenship certificate number "
@@ -118,18 +124,68 @@ _NEVER_ON_NATIONAL_ID = ("father_name", "mother_name", "grandfather_name", "birt
                          "mrz_lines")
 NOT_PRINTED = {
     "national_id": _NEVER_ON_NATIONAL_ID,
-    "national_id_front": _NEVER_ON_NATIONAL_ID,
+    "national_id_front": (*_NEVER_ON_NATIONAL_ID, "issue_date_bs"),
     "national_id_back": (*_NEVER_ON_NATIONAL_ID, "full_name_en", "full_name_np", "date_of_birth_ad",
-                         "date_of_birth_bs", "gender"),
+                         "date_of_birth_bs", "gender", "issue_date_ad", "issue_date_bs"),
 }
+
+
+def _is_citizenship_reading(fields: dict | None) -> bool:
+    kind = str((fields or {}).get("document_kind") or "").lower()
+    return ("citizenship" in kind and "national" not in kind) or "नागरिकताको" in kind
+
+
+def _is_national_id_reading(fields: dict | None) -> bool:
+    kind = str((fields or {}).get("document_kind") or "").lower()
+    return any(w in kind for w in ("national id", "national identity", "राष्ट्रिय परिचय"))
+
+
+def _unprinted_type(fields: dict | None, doc_type: str | None) -> str:
+    # the type can be guessed wrong: a reading that says it is a citizenship certificate keeps its fields
+    if _is_citizenship_reading(fields):
+        return ""
+    if doc_type in NOT_PRINTED:
+        return doc_type
+    if not doc_type and _is_national_id_reading(fields):
+        return "national_id"
+    return ""
 
 
 def drop_unprinted(fields: dict | None, doc_type: str | None) -> None:
     """Empty, in place, the fields this kind of document does not print."""
-    kind = str((fields or {}).get("document_kind") or "").lower()
-    # the type can be guessed wrong: a reading that says it is a citizenship certificate keeps its fields
-    if fields and not (("citizenship" in kind and "national" not in kind) or "नागरिकताको" in kind):
-        fields.update({k: [] if k == "mrz_lines" else "" for k in NOT_PRINTED.get(doc_type or "", ()) if k in fields})
+    eff = _unprinted_type(fields, doc_type)
+    if fields and eff:
+        fields.update({k: [] if k == "mrz_lines" else "" for k in NOT_PRINTED[eff] if k in fields})
+
+
+_UNPRINTED_NID_CLAIM = re.compile(
+    r"\b(?:father(?:'s)?|mother(?:'s)?|grandfather(?:'s)?|parents?'?|ancestors?'?|"
+    r"birth\s*place|foreign\s+passport|mrz|machine[- ]readable)\b",
+    re.I,
+)
+
+
+def drop_unprinted_claims(result: dict | None, doc_type: str | None) -> None:
+    """Remove unprinted fields and any regions/indicators hallucinated about them."""
+    if not isinstance(result, dict):
+        return
+    fields = result.get("fields")
+    drop_unprinted(fields, doc_type)
+    if not _unprinted_type(fields, doc_type):
+        return
+    for key in ("real_indicators", "fake_indicators"):
+        if isinstance(result.get(key), list):
+            result[key] = [x for x in result[key] if not _UNPRINTED_NID_CLAIM.search(str(x))]
+    for key in ("regions", "suspicious_regions"):
+        if isinstance(result.get(key), list):
+            result[key] = [
+                r for r in result[key]
+                if not isinstance(r, dict)
+                or not _UNPRINTED_NID_CLAIM.search(f"{r.get('label', '')} {r.get('reason', '')}")
+            ]
+    if result.get("summary"):
+        sentences = re.split(r"(?<=[.!?])(?<!B\.S\.)(?<!A\.D\.)\s+", str(result["summary"]))
+        result["summary"] = " ".join(s for s in sentences if s and not _UNPRINTED_NID_CLAIM.search(s))
 
 
 def _guidance(doc_type: str | None) -> str:
@@ -144,19 +200,49 @@ def _guidance(doc_type: str | None) -> str:
 # The description of the `fields` answer, shared with the text reader (app/engines/ocr.py)
 NAME_KEYS = ("full_name_en", "full_name_np", "father_name", "mother_name", "grandfather_name")
 
-FIELDS_PROMPT = (
-    "fields: the values printed on the document, copied exactly. Use an empty string for anything "
-    "not visible; never guess. Write A.D. dates as YYYY-MM-DD. Do not convert dates: if only a B.S. date is "
-    "printed, put it in the _bs field and leave the _ad field empty. document_kind says what the document is "
-    "(for example 'Nepal citizenship certificate, front'). father_name and mother_name are the parents' names "
-    "as printed (in English if printed in both scripts). A name line that is blank, dashes or zeros (for example 0000000000) means the name is not printed: leave it empty, and never copy a name from another person's line (the grandfather's) or make one up. citizenship_number is the citizenship certificate "
-    "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
-    "a National ID or licence may also print it. grandfather_name, birth_place and foreign_passport_number are "
-    "copied as printed. other_numbers lists every other number or ID printed that is not in a field above "
-    "(for example the parents' or ancestors' citizenship numbers), exactly as printed, zeros included. "
-    "mrz_lines lists the machine-readable lines "
-    "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
-)
+def fields_prompt(doc_type: str | None = None) -> str:
+    """Field extraction prompt, omitting fields that `doc_type` never prints."""
+    hidden = set(NOT_PRINTED.get(doc_type or "", ()))
+    parts = [
+        "fields: the values printed on the document, copied exactly. Use an empty string for anything "
+        "not visible; never guess. Write both A.D. and B.S. dates as YYYY-MM-DD. Date limits: month MM MUST be "
+        "01 to 12 (a month above 12 like 19 is impossible — in Devanagari ११=11, १२=12, १०=10); day DD MUST be "
+        "01 to 31 for A.D. and 01 to 32 for B.S. Do not convert between calendars: when BOTH a B.S. date and an "
+        "A.D. date are printed on the card, copy BOTH into their _bs and _ad fields (a B.S. year is ~56-57 years "
+        "ahead of the A.D. year). Leave _ad empty only if no A.D. date is printed. For Devanagari numbers (like "
+        "B.S. dates or ID numbers), copy the exact Devanagari Unicode digits (०१२३४५६७८९) or convert using "
+        "०=0, १=1, २=2, ३=3, ४=4, ५=5, ६=6, ७=7, ८=8, ९=9 (never output letters like 'd' for ८). "
+        "document_kind says what the document is (for example 'Nepal citizenship certificate, front')."
+    ]
+    if not hidden.issuperset({"father_name", "mother_name"}):
+        parts.append(
+            "father_name and mother_name are the parents' names "
+            "as printed (in English if printed in both scripts). A name line that is blank, dashes or zeros "
+            "(for example 0000000000) means the name is not printed: leave it empty, and never copy a name from "
+            "another person's line (the grandfather's) or make one up."
+        )
+    parts.append(
+        "citizenship_number is the citizenship certificate "
+        "number (नागरिकता प्रमाणपत्र नं.) if printed: on a citizenship certificate it is the document number; "
+        "a National ID or licence may also print it."
+    )
+    extra = [k for k in ("grandfather_name", "birth_place", "foreign_passport_number") if k not in hidden]
+    if extra:
+        parts.append(", ".join(extra) + " are copied as printed.")
+    other_eg = "a card access number" if "father_name" in hidden else "the parents' or ancestors' citizenship numbers"
+    parts.append(
+        f"other_numbers lists every other number or ID printed that is not in a field above "
+        f"(for example {other_eg}), exactly as printed, zeros included."
+    )
+    if "mrz_lines" not in hidden:
+        parts.append(
+            "mrz_lines lists the machine-readable lines "
+            "(lines of capitals, digits and '<'), exactly as printed, or an empty list if there are none."
+        )
+    return " ".join(parts)
+
+
+FIELDS_PROMPT = fields_prompt()
 
 
 def _rules_block(instructions: list[dict] | None) -> str:
@@ -174,6 +260,46 @@ def _rules_block(instructions: list[dict] | None) -> str:
     )
 
 
+def fields_schema(doc_type: str | None = None) -> dict:
+    """JSON schema for `fields`, omitting unprinted fields for known document types."""
+    hidden = set(NOT_PRINTED.get(doc_type or "", ()))
+    props = {k: {"type": "string"} for k in FIELD_KEYS if k not in hidden}
+    if "mrz_lines" not in hidden:
+        props["mrz_lines"] = {"type": "array", "items": {"type": "string"}}
+    props["other_numbers"] = {"type": "array", "items": {"type": "string"}}
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+def analyze_schema(doc_type: str | None = None) -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["real", "fake"]},
+            "confidence": {"type": "number"},
+            "summary": {"type": "string"},
+            "real_indicators": {"type": "array", "items": {"type": "string"}},
+            "fake_indicators": {"type": "array", "items": {"type": "string"}},
+            "suspicious_regions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "x1": {"type": "number"},
+                        "y1": {"type": "number"},
+                        "x2": {"type": "number"},
+                        "y2": {"type": "number"},
+                    },
+                    "required": ["label", "reason", "x1", "y1", "x2", "y2"],
+                },
+            },
+            "fields": fields_schema(doc_type),
+        },
+        "required": ["verdict", "confidence", "summary", "real_indicators", "fake_indicators", "suspicious_regions", "fields"],
+    }
+
+
 def _user_prompt(w: int, h: int, doc_type: str | None = None, instructions: list[dict] | None = None) -> str:
     guidance = _guidance(doc_type)
     return (
@@ -185,56 +311,31 @@ def _user_prompt(w: int, h: int, doc_type: str | None = None, instructions: list
         "x1, y1, x2, y2 in PIXEL coordinates of the image). Use an empty list if no area looks fake. "
         "Separate code converts and compares B.S. and A.D. dates: do not say in the summary or the indicators "
         "whether they match. "
-        "Also return " + FIELDS_PROMPT
+        "Also return " + fields_prompt(doc_type)
     )
 
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "verdict": {"type": "string", "enum": ["real", "fake"]},
-        "confidence": {"type": "number"},
-        "summary": {"type": "string"},
-        "real_indicators": {"type": "array", "items": {"type": "string"}},
-        "fake_indicators": {"type": "array", "items": {"type": "string"}},
-        "suspicious_regions": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "label": {"type": "string"},
-                    "reason": {"type": "string"},
-                    "x1": {"type": "number"},
-                    "y1": {"type": "number"},
-                    "x2": {"type": "number"},
-                    "y2": {"type": "number"},
-                },
-                "required": ["label", "reason", "x1", "y1", "x2", "y2"],
-            },
-        },
-        "fields": {
-            "type": "object",
-            "properties": {
-                **{k: {"type": "string"} for k in FIELD_KEYS},
-                "mrz_lines": {"type": "array", "items": {"type": "string"}},
-                "other_numbers": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": [*FIELD_KEYS, "mrz_lines", "other_numbers"],
-        },
-    },
-    "required": ["verdict", "confidence", "summary", "real_indicators", "fake_indicators", "suspicious_regions", "fields"],
-}
+SCHEMA = analyze_schema()
+
+
+_DIGIT_FIELDS = (
+    "date_of_birth_ad", "date_of_birth_bs", "issue_date_ad", "issue_date_bs",
+    "expiry_date_ad", "document_number", "citizenship_number", "foreign_passport_number",
+)
 
 
 def normalize_fields(obj) -> dict:
     obj = obj if isinstance(obj, dict) else {}
     out = {k: str(obj.get(k) or "").strip() for k in FIELD_KEYS}
+    for key in _DIGIT_FIELDS:
+        if out.get(key):
+            out[key] = to_english_digits(out[key])
     for key in NAME_KEYS:  # a "name" with no letters is a placeholder (0000000000, ---), not a name
         if out.get(key) and not any(ch.isalpha() for ch in out[key]):
             out[key] = ""
     for key in ("mrz_lines", "other_numbers"):
         lines = obj.get(key)
-        out[key] = [str(x) for x in lines] if isinstance(lines, list) else []
+        out[key] = [to_english_digits(str(x)) for x in lines] if isinstance(lines, list) else []
     return out
 
 MAX_SIDE = 1280
@@ -303,6 +404,19 @@ def _date_claim(text: str) -> bool:
 
 # a complaint the model also listed as a reason the document looks real
 _COMPLAINT = re.compile(r"^\W*(incorrect|inconsisten|incongru|lack|missing|discrepan|mismatch|absen|suspicious|irregular|invalid)", re.I)
+# broken JSON/dict fragments the 7B model occasionally leaks into indicator arrays
+_LEAKED_KEY = re.compile(
+    r"""^\s*['"]?(?:verdict|confidence|summary|real_indicators|fake_indicators|suspicious_regions|fields|"""
+    r"""document_kind|full_name(?:_\w+)?|date_of_birth(?:_\w+)?|issue_date(?:_\w+)?|expiry_date(?:_\w+)?|"""
+    r"""document_number|issuing_authority|gender|nationality|father_name(?:_\w+)?|mother_name(?:_\w+)?|"""
+    r"""grandfather_name(?:_\w+)?|citizenship_number|birth_place|foreign_passport_number|mrz_lines|"""
+    r"""other_numbers|object\s*\)+)['"]?\s*[:=]""",
+    re.I,
+)
+
+
+def _junk_indicator(text: str) -> bool:
+    return not any(ch.isalpha() for ch in text) or bool(_LEAKED_KEY.search(text))
 
 
 def normalize(obj: dict) -> dict:
@@ -318,7 +432,7 @@ def normalize(obj: dict) -> dict:
     swapped = (verdict == "fake" and not fake and bool(real)) or (verdict == "real" and not real and bool(fake))
     if swapped:
         real, fake = fake, real
-    real, fake = ([x for x in items if not _date_claim(x)] for items in (real, fake))
+    real, fake = ([x for x in items if not _date_claim(x) and not _junk_indicator(x)] for items in (real, fake))
     if verdict == "fake":
         real = [x for x in real if not _COMPLAINT.search(x)]
     # split into sentences without breaking "B.S. " or "A.D. "
@@ -535,7 +649,7 @@ class DocShieldClient:
         if self.s.docshield_structured:
             body["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "image_authenticity", "strict": True, "schema": SCHEMA},
+                "json_schema": {"name": "image_authenticity", "strict": True, "schema": analyze_schema(doc_type)},
             }
         raw = self._chat(body)
         try:
@@ -543,4 +657,6 @@ class DocShieldClient:
         except (ValueError, AttributeError):
             result = parse_loose(raw)
         regions = normalize_regions(result.pop("suspicious_regions"), w, h)
-        return {**result, "regions": regions, "model": self.s.docshield_model, "seen_size": [w, h]}
+        out = {**result, "regions": regions, "model": self.s.docshield_model, "seen_size": [w, h]}
+        drop_unprinted_claims(out, doc_type)
+        return out

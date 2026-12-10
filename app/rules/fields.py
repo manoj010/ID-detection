@@ -12,7 +12,8 @@ import re
 from datetime import date
 
 from app.rules import mrz as mrz_rules
-from app.rules.bs_calendar import bs_text_to_ad
+from app.rules.bs_calendar import ad_to_bs, bs_text_to_ad, explain_bs_error
+from app.rules.nepali_digits import to_english_digits
 
 CITIZENSHIP_TYPES = ("citizenship", "citizenship_front", "citizenship_back")
 
@@ -22,6 +23,21 @@ def _date(v) -> date | None:
         return date.fromisoformat(str(v).strip()[:10]) if v else None
     except ValueError:
         return None
+
+
+def _explain_ad_error(text: str | None) -> str | None:
+    raw = str(text or "").strip()
+    if not raw or _date(raw) is not None:
+        return None
+    nums = re.findall(r"\d+", to_english_digits(raw))
+    if len(nums) >= 3 and len(nums[0]) == 4:
+        m, d = int(nums[1]), int(nums[2])
+        if not (1 <= m <= 12):
+            return f"impossible month {m:02d} (A.D. months are 01-12)"
+        if not (1 <= d <= 31):
+            return f"impossible day {d:02d} (A.D. days are 01-31)"
+        return "not a valid A.D. calendar date"
+    return "not a valid A.D. date (expected YYYY-MM-DD with month 01-12 and day 01-31)"
 
 
 def resolved_date(fields: dict, base: str) -> date | None:
@@ -36,8 +52,10 @@ def date_pairs(fields: dict) -> list[dict]:
         bs, ad = str(fields.get(f"{base}_bs") or "").strip(), _date(fields.get(f"{base}_ad"))
         if bs and ad:
             converted = bs_text_to_ad(bs)
+            ad_as_bs = ad_to_bs(ad)
             out.append({"field": base, "bs": bs, "ad": ad.isoformat(),
                         "bs_as_ad": converted and converted.isoformat(),
+                        "ad_as_bs": "%04d-%02d-%02d" % ad_as_bs if ad_as_bs else None,
                         "match": None if converted is None else converted == ad})
     return out
 
@@ -78,6 +96,19 @@ def check(fields: dict | None, doc_type: str | None, today: date | None = None) 
         nat = parsed.get("nationality")
         if nat and nat != "NPL":
             add("foreign_document", "note", f"Nationality in the MRZ is {nat}, not NPL.")
+
+    for key, label, explainer in (
+        ("date_of_birth_ad", "Birth date A.D.", _explain_ad_error),
+        ("date_of_birth_bs", "Birth date B.S.", explain_bs_error),
+        ("issue_date_ad", "Issue date A.D.", _explain_ad_error),
+        ("issue_date_bs", "Issue date B.S.", explain_bs_error),
+        ("expiry_date_ad", "Expiry date A.D.", _explain_ad_error),
+    ):
+        raw = str(fields.get(key) or "").strip()
+        if raw:
+            reason = explainer(raw)
+            if reason:
+                add("invalid_date", "warn", f"{label} '{raw}' is invalid: {reason}.")
 
     expiry = _date(fields.get("expiry_date_ad")) or _date(parsed.get("expiry_date"))
     if expiry and expiry < today:

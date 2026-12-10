@@ -12,6 +12,7 @@ import unicodedata
 from datetime import date
 
 from app.rules.bs_calendar import bs_text_to_ad, parse_bs
+from app.rules.nepali_digits import to_english_digits
 
 AD_DATES = ("date_of_birth_ad", "issue_date_ad", "expiry_date_ad")
 BS_DATES = ("date_of_birth_bs", "issue_date_bs")
@@ -29,13 +30,7 @@ _MALE = {"m", "male", "पुरुष", "पुरूष"}
 
 
 def _ascii_digits(text: str) -> str:
-    out = []
-    for ch in text:
-        try:
-            out.append(str(unicodedata.digit(ch)) if ch.isdigit() else ch)
-        except ValueError:
-            out.append(ch)
-    return "".join(out)
+    return to_english_digits(text)
 
 
 def _iso(v: str) -> date | None:

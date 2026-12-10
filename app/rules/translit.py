@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import unicodedata
 
+from app.rules.nepali_digits import NEPALI_DIGITS_TO_ENGLISH as _DIGITS
+
 _CONSONANTS = {
     "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
     "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
@@ -28,7 +30,6 @@ _MATRAS = {
 }
 _VIRAMA, _NUKTA = "्", "़"
 _SIGNS = {"ं": "n", "ँ": "", "ः": ""}
-_DIGITS = dict(zip("०१२३४५६७८९", "0123456789"))
 
 
 def to_latin(text: str) -> str:

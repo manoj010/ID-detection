@@ -37,8 +37,8 @@ def used(client):
 
 def test_the_monthly_limit_stops_checks_and_deleting_gives_nothing_back(admin):
     make_user(admin, "sita", monthly_checks=2, max_apis=1)
+    assert admin.post("/v1/profiles", json={"name": "KYC", "slug": "kyc-sita", "access_users": ["sita"]}).status_code == 201
     as_user(admin, "sita")
-    assert admin.post("/v1/profiles", json={"name": "KYC"}).status_code == 201
     assert admin.post("/v1/profiles", json={"name": "Second"}).status_code == 403
     first = upload_check(admin, color=(1, 0, 0)).json()["id"]
     assert admin.post("/v1/checks", files={"image": ("x.png", b"not an image", "image/png")}).status_code == 422
@@ -52,8 +52,8 @@ def test_the_monthly_limit_stops_checks_and_deleting_gives_nothing_back(admin):
 
 def test_a_key_is_limited_like_its_owner_and_editing_a_plan_changes_nobody(admin):
     pid = make_user(admin, "ram", monthly_checks=1)
+    assert admin.post("/v1/profiles", json={"name": "Bank", "slug": "bank", "access_users": ["ram"]}).status_code == 201
     as_user(admin, "ram")
-    admin.post("/v1/profiles", json={"name": "Bank"})
     key = admin.post("/v1/profiles/bank/keys", json={}).json()["key"]
     admin.cookies.clear()
     sign_in(admin)
@@ -69,11 +69,11 @@ def test_a_key_is_limited_like_its_owner_and_editing_a_plan_changes_nobody(admin
 
 def test_an_ended_plan_refuses_checks(admin):
     make_user(admin, "hari", trial_days=1)
+    assert admin.post("/v1/profiles", json={"name": "KYC", "slug": "kyc-hari", "access_users": ["hari"]}).status_code == 201
     with session_factory()() as db:
         svc.by_name(db, "hari").expires_at = utcnow() - timedelta(minutes=1)
         db.commit()
     as_user(admin, "hari")
-    admin.post("/v1/profiles", json={"name": "KYC"})
     assert upload_check(admin).status_code == 403
 
 

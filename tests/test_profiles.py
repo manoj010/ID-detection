@@ -148,6 +148,10 @@ def test_only_the_hash_of_a_key_is_kept(client, engines):
     created = client.post("/v1/profiles/kyc/keys", headers=CLIENT, json={}).json()
     listed = client.get("/v1/profiles/kyc/keys", headers=CLIENT).json()["items"][0]
     assert "key" not in listed and listed["prefix"] == created["key"][:8]
+    renamed = client.patch(f"/v1/profiles/kyc/keys/{created['id']}", headers=CLIENT, json={"label": "production"})
+    assert renamed.status_code == 200 and renamed.json()["label"] == "production"
+    cleared = client.patch(f"/v1/profiles/kyc/keys/{created['id']}", headers=CLIENT, json={"label": ""})
+    assert cleared.status_code == 200 and cleared.json()["label"] is None
     with session_factory()() as db:
         from app.models import ProfileKey
         row = db.get(ProfileKey, created["id"])
@@ -199,6 +203,10 @@ def test_update_replace_and_delete(client, engines):
     send(client, profile="kyc")
     assert client.delete("/v1/profiles/kyc", headers=CLIENT).status_code == 409    # it has checks
     make(client, "empty")
+    key_for(client, "empty")
+    with session_factory()() as db:
+        from sqlalchemy import text
+        db.execute(text("PRAGMA foreign_keys=ON"))
     assert client.delete("/v1/profiles/empty", headers=CLIENT).status_code == 200
     assert client.get("/v1/profiles/empty", headers=CLIENT).status_code == 404
 
