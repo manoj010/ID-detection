@@ -11,7 +11,7 @@ def signed_out(client, monkeypatch):
     return client
 
 
-def sign_in(client, username="superadmin", password="superadmin"):
+def sign_in(client, username="superadmin@example.com", password="password"):
     return client.post("/v1/auth/login", json={"username": username, "password": password})
 
 
@@ -32,8 +32,8 @@ def test_changing_the_password(signed_out):
         return signed_out.post("/v1/auth/password", json={"current_password": current, "new_password": new})
 
     assert change("wrong", "a-new-password").status_code == 422
-    assert change("superadmin", "short").status_code == 422
-    assert change("superadmin", "a-new-password").status_code == 200
+    assert change("password", "short").status_code == 422
+    assert change("password", "a-new-password").status_code == 200
     assert signed_out.get("/v1/auth/me").json()["default_password"] is False
     signed_out.post("/v1/auth/logout")
     assert sign_in(signed_out).status_code == 401

@@ -43,8 +43,8 @@
         <p class="login-error" id="login-msg" role="alert" hidden></p>
         <div id="signup-name" hidden><label for="signup-full">Your name</label>
           <div class="field"><input id="signup-full" name="full_name" autocomplete="name" /></div></div>
-        <label for="login-user">Username</label>
-        <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><input id="login-user" name="username" autocomplete="username" placeholder="your username" required /></div>
+        <label for="login-user">Email</label>
+        <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><input id="login-user" name="username" autocomplete="username" placeholder="name@example.com" required /></div>
         <label for="login-pass">Password</label>
         <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
           <button type="button" class="peek" id="peek" aria-label="Show password"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
@@ -403,7 +403,7 @@
       </section>
       <form id="account-form" class="card set-card">
         <div class="set-head"><div><h2>Account</h2><p class="muted">Who you are signed in as.</p></div></div>
-          <div class="set-row"><div class="set-label"><label for="account-username">Username</label><div class="muted small">Cannot be changed.</div></div>
+          <div class="set-row"><div class="set-label"><label for="account-username">Email</label><div class="muted small">Cannot be changed.</div></div>
             <div class="set-input"><input id="account-username" disabled /></div></div>
           <div class="set-row"><div class="set-label"><label for="account-name">Full name</label><div class="muted small">Shown on your review decisions.</div></div>
             <div class="set-input"><input id="account-name" name="full_name" maxlength="191" placeholder="optional" /></div></div>
@@ -426,7 +426,7 @@
       <div class="page-head"><div><h1>Users</h1><p>A <b>user</b> runs checks, reviews them and looks up customers. A <b>superadmin</b> also manages rules, profiles, training, settings and users.</p></div>
         <button type="button" id="user-add">+ Add user</button></div>
       <div class="card filter-bar">
-        <label class="grow">Search <input id="user-q" placeholder="Name or username…" /></label>
+        <label class="grow">Search <input id="user-q" placeholder="Name or email…" /></label>
         <label>Role <select id="user-role"><option value="">All roles</option><option value="superadmin">Superadmin</option><option value="user">User</option></select></label>
       </div>
       <p id="user-msg" class="muted" role="status"></p>
@@ -443,7 +443,7 @@
       <dialog id="user-dialog">
         <form id="user-new">
           <h2>Add user</h2>
-          <label>Username <input name="username" required autocomplete="off" /></label>
+          <label>Email <input name="username" required autocomplete="off" placeholder="user@example.com" /></label>
           <label>Full name <input name="full_name" autocomplete="off" /></label>
           <label>Password (empty = make one for me) <input type="password" name="password" minlength="8" autocomplete="new-password" /></label>
           <label>Plan <select name="plan_id" id="user-plan"><option value="">No limits</option></select></label>

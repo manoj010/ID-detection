@@ -19,7 +19,8 @@ log = logging.getLogger("id-verify")
 ROLES = ("superadmin", "user")  # superadmin: everything. user: check, review and customers.
 SESSION_DAYS = 7
 MIN_PASSWORD = 8
-DEFAULT_USERNAME = DEFAULT_PASSWORD = "superadmin"
+DEFAULT_USERNAME = "superadmin@example.com"
+DEFAULT_PASSWORD = "password"
 MAX_FAILURES, FAILURE_WINDOW = 5, 300  # wrong passwords from one address, per 5 minutes
 
 _failures: dict[str, list[float]] = {}
@@ -63,7 +64,7 @@ def validate_new_password(password: str) -> None:
 def create(db: Session, username: str, password: str, role: str, full_name: str | None) -> User:
     username = username.strip().lower()
     if not 3 <= len(username) <= 64 or not all(c.isalnum() or c in "._-@" for c in username):
-        raise ValueError("A username is 3 to 64 letters, digits, dots, dashes, underscores or @.")
+        raise ValueError("An email or username is 3 to 64 characters (letters, digits, dots, dashes, underscores or @).")
     if role not in ROLES:
         raise ValueError("role must be " + " or ".join(ROLES) + ".")
     if by_name(db, username):

@@ -125,4 +125,4 @@ trainer from it and runs the trained model files.
 
 ## Sign in
 
-The web UI needs an account. The first start creates `superadmin` with the password `superadmin`: change it under **My account** before anyone else can reach the server. A super admin adds users under **System > Users** (or can enable public sign-up in **Settings**). API callers send `X-API-Key` (created under **Setup > APIs**, or `API_KEY`); without a key or a sign-in the API answers 401 (set `LOGIN_REQUIRED=false` to leave a local, key-less server open).
+The web UI needs an account. The first start creates `superadmin@example.com` with the password `password`: change it under **My account** before anyone else can reach the server. A super admin adds users under **System > Users** (or can enable public sign-up in **Settings**). API callers send `X-API-Key` (created under **Setup > APIs**, or `API_KEY`); without a key or a sign-in the API answers 401 (set `LOGIN_REQUIRED=false` to leave a local, key-less server open).

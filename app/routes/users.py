@@ -89,7 +89,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         raise HTTPException(429, "Too many wrong passwords. Wait a few minutes and try again.")
     result = svc.login(db, body.username, body.password, who)
     if result is None:
-        raise HTTPException(401, "Wrong username or password.")
+        raise HTTPException(401, "Wrong email or password.")
     user, token = result
     # without "keep me signed in" the browser drops the cookie when it closes
     _cookie(response, request, token, body.remember)

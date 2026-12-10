@@ -1780,10 +1780,10 @@ async function start() {
   if (ME) {
     $('#who').hidden = false
     const name = ME.full_name || ME.username
-    const words = (ME.full_name || (ME.username === 'superadmin' ? 'Super Admin' : ME.username)).trim().split(/\s+/)
+    const words = (ME.full_name || (ME.username.startsWith('superadmin') ? 'Super Admin' : ME.username)).trim().split(/\s+/)
     $('#who-name').textContent = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase()
     $('#menu-name').textContent = name
-    $('#menu-role').textContent = `@${ME.username} · ${ME.role === 'superadmin' ? 'Superadmin' : 'User'}`
+    $('#menu-role').textContent = `${ME.username} · ${ME.role === 'superadmin' ? 'Superadmin' : 'User'}`
     // decisions are saved under the signed-in name
     $('#reviewer-name').value = ME.full_name || ME.username
     $('#reviewer-name').readOnly = true
@@ -1824,7 +1824,7 @@ function renderUsers() {
   const q = $('#user-q').value.trim().toLowerCase()
   const role = $('#user-role').value
   const items = USERS.filter((u) => (!role || u.role === role) && `${u.username} ${u.full_name || ''}`.toLowerCase().includes(q))
-  $('#users-list').innerHTML = `<table class="data-table"><tr><th>User</th><th>Username</th><th>Role</th><th>Plan</th><th>This month</th><th>Added</th><th class="end">Actions</th></tr>${items.map((u) => `<tr>
+  $('#users-list').innerHTML = `<table class="data-table"><tr><th>User</th><th>Email</th><th>Role</th><th>Plan</th><th>This month</th><th>Added</th><th class="end">Actions</th></tr>${items.map((u) => `<tr>
     <td><b>${esc(u.full_name || u.username)}</b>${u.id === ME?.id ? ' <span class="muted">(you)</span>' : ''}</td><td>${esc(u.username)}</td>
     <td><span class="badge b-reviewed">${u.role === 'superadmin' ? 'Superadmin' : 'User'}</span></td>
     <td>${u.role === 'superadmin' ? '<span class="muted">–</span>' : `<select data-plan-user="${u.id}" aria-label="Plan for ${esc(u.username)}"><option value="">No limits</option>${PLANS.map((p) => `<option value="${p.id}" ${p.id === u.plan_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${u.plan_id && !PLANS.some((p) => p.id === u.plan_id) ? `<option value="${u.plan_id}" selected>${esc(u.plan)} (deleted)</option>` : ''}</select>`}</td>
