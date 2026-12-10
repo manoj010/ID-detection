@@ -1,6 +1,6 @@
 # Built-in DocuGuard models
 
-The model files are too big for git. They come in the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing);
+The model files are too big for git. They come in the [model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing);
 `model-pack/install.ps1` (or `.sh`) copies them here. Copying by hand works too.
 ID Verify reads them from here (`BUILTIN_MODELS_DIR=./models`).
 

@@ -33,7 +33,7 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 ## Requirements
 
 - Docker (Desktop on Windows/macOS, Engine on Linux). This is all you need for the recommended setup.
-- The model files (about 900 MB, not in git): [download the model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing).
+- The model files (about 900 MB, not in git): [download the model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing).
 - A DocShield server (LM Studio running `docshield-7b`, local or through a tunnel). Without it the image and rule checks still run, but the text check is off and results are `inconclusive`.
 
 | Doc | What's in it |
@@ -46,7 +46,7 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Changing the DocShield URL and other options from the Settings tab |
 | [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
 | [docs/PROFILES.md](docs/PROFILES.md) | One set of settings per use case (KYC, insurance...): own API keys, confidence bars, minimum age, document types |
-| [Model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing) | Download (about 900 MB): the DocuGuard and InsightFace files plus install scripts. Unzip into the project folder |
+| [Model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) | Download (about 900 MB): the DocuGuard and InsightFace files plus install scripts. Unzip into the project folder |
 | [models/README.md](models/README.md) | The DocuGuard files, with checksums |
 
 ## Folder layout
@@ -65,7 +65,7 @@ storage/    uploads, training images, trained models (created on start, not in g
 
 **One step:** unzip the model pack into the project folder, then run `.\setup.ps1` (Windows) or `./setup.sh` (Linux/macOS). It does everything below and prints the address and API key.
 
-**Docker (recommended).** Get the model files first: unzip the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing)
+**Docker (recommended).** Get the model files first: unzip the [model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing)
 into `model-pack/` and run `model-pack/install.ps1` (Windows) or `model-pack/install.sh`. Then:
 
 ```
@@ -115,3 +115,7 @@ DocuGuard models when they are found in `models/` (or `REAL_MODELS_DIR`).
 The image-forgery models and the three-stage pipeline (DocuGuard) come from
 [royboker/-final-project](https://github.com/royboker/-final-project). ID Verify copies the model loader, pipeline and
 trainer from it and runs the trained model files.
+
+## Sign in
+
+The web UI needs an account. The first start creates `superadmin` with the password `superadmin`: change it under **My account** before anyone else can reach the server. A superadmin adds other users there (a *user* can check, review and look up customers). API callers send `X-API-Key` as before; without a key or a sign-in the API answers 401 (set `LOGIN_REQUIRED=false` to leave a local, key-less server open).

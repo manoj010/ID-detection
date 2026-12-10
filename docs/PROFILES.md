@@ -47,7 +47,8 @@ automatically across profiles.
 
 | | |
 |---|---|
-| `GET /v1/profiles`, `GET /v1/profiles/presets` | list, presets (`kyc`, `insurance`, `relaxed`) |
+| `GET /v1/profiles`, `GET /v1/profiles/presets` | list, and the templates a new one can start from |
+| `/v1/templates` | super admin: list, create, read, change, delete templates. `kyc`, `insurance` and `relaxed` come with a new installation, and return at the next start if every template is deleted |
 | `POST /v1/profiles` | `{name, slug?, preset?, overrides?}` |
 | `GET /v1/profiles/{slug}` | every setting with its default, value and whether it is overridden |
 | `PUT /v1/profiles/{slug}` | `{name?, overrides}`: `overrides` replaces the old ones (`{}` = follow the defaults). Leaving out `callback_secret` keeps it; `""` removes it |

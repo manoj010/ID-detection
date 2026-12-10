@@ -54,7 +54,7 @@ if (Test-Path model-pack\docuguard) {
 } elseif ($pth -ge 8) {
     Write-Host "Models already in models\ ($pth files)."
 } else {
-    Fail "No model files found. Download the model pack (https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing), unzip it into this folder so model-pack\docuguard exists, then run this again."
+    Fail "No model files found. Download the model pack (https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing), unzip it into this folder so model-pack\docuguard exists, then run this again."
 }
 
 # 3. Settings
@@ -95,8 +95,9 @@ if (-not $health) { Fail "The server did not answer in 3 minutes. See: docker co
 Write-Host "`nReady: http://localhost:$port" -ForegroundColor Green
 Write-Host ("  database {0} · image check models {1} · text check {2}" -f $health.database, $health.docuguard.builtin_models,
     $(if (-not $health.docshield.enabled) { 'off' } elseif ($health.docshield.working) { 'online' } else { 'NOT answering (check the DocShield URL in Settings)' }))
+Write-Host '  Sign in:  superadmin / superadmin on a new database. Change this password at once (My account).' -ForegroundColor Yellow
 if ($health.auth_required) {
     $k = (docker compose logs api 2>$null | Select-String 'generated key' | Select-Object -Last 1)
-    if ($k -and $k.Line -match 'asks for it\): (\S+)') { Write-Host "  API key: $($Matches[1])   (the page asks for it once)" }
-    else { Write-Host '  The page asks for the API key (API_KEY in .env, or: docker compose logs api | findstr "generated key").' }
+    if ($k -and $k.Line -match 'asks for it\): (\S+)') { Write-Host "  API key: $($Matches[1])   (for API calls)" }
+    else { Write-Host '  API key for API calls: API_KEY in .env, or docker compose logs api | findstr "generated key"' }
 }

@@ -101,3 +101,15 @@ def test_a_check_still_processing_is_not_compared(client, engines):
     body = upload_check(client, color=(9, 1, 1), external_ref="kyc-5").json()
     assert body["rules"]["identity"]["documents"] == []
     assert body["rules"]["duplicates"]["matches"] == []
+
+
+def test_a_finished_check_can_be_run_again_as_another_type(client, engines):
+    first = upload_check(client, doc_type="national_id_front").json()
+    engines.docshield.result = {**engines.docshield.result, "verdict": "fake"}
+    res = client.post(f"/v1/checks/{first['id']}/rerun", json={"doc_type": "national_id_back"})
+    assert res.status_code == 202 and res.json()["status"] == "processing"
+    worker.wait_idle()
+    again = client.get(f"/v1/checks/{first['id']}").json()
+    assert again["id"] == first["id"] and again["doc_type"] == "national_id_back"
+    assert engines.docshield.doc_type == "national_id_back" and again["docshield"]["verdict"] == "fake"
+    assert client.post("/v1/checks/nope/rerun", json={}).status_code == 404

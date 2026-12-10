@@ -11,42 +11,78 @@ import secrets
 
 from dataclasses import dataclass
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.models import Profile
-from app.services import profiles
+from app.models import Profile, User
+from app.services import profiles, users
 
 log = logging.getLogger("id-verify")
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
+COOKIE = "idv_session"
+
+
 @dataclass
 class Principal:
-    """Who is calling. profile is set for a profile's own key (it sees only that profile's checks);
-    None is the admin (the main API_KEY, or no key at all when the server is open)."""
+    """Who is calling. profile is set for a profile's own key (it sees only that profile's checks); user for
+    someone signed in. Neither is the admin (the main API_KEY, or nothing when login is switched off)."""
     profile: Profile | None = None
+    user: User | None = None
+
+    @property
+    def is_admin(self) -> bool:
+        return self.profile is None and (self.user is None or self.user.role == "superadmin")
 
 
-def require_key(x_api_key: str | None = Header(default=None), db: Session = Depends(get_db)) -> Principal:
+def visible_profiles(db: Session, principal: Principal) -> list[str] | None:
+    """The ids of the APIs (profiles) this caller may see, with their checks and customers. None = all."""
+    if principal.is_admin:
+        return None
+    if principal.profile is not None:
+        return [principal.profile.id]
+    return list(db.scalars(select(Profile.id).where(Profile.owner_id == principal.user.id)).all())
+
+
+def can_see(db: Session, principal: Principal, profile_id: str | None) -> bool:
+    ids = visible_profiles(db, principal)
+    return ids is None or profile_id in ids
+
+
+def require_key(request: Request, x_api_key: str | None = Header(default=None), idv_session: str | None = Cookie(default=None),
+                db: Session = Depends(get_db)) -> Principal:
     profile = profiles.resolve_key(db, x_api_key)  # a profile's key always means that profile
     if profile is not None:
         return Principal(profile)
-    expected = get_settings().api_key
-    if not expected:
-        return Principal(None)
-    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid X-API-Key")
-    return Principal(None)
+    s = get_settings()
+    if x_api_key and s.api_key and hmac.compare_digest(x_api_key, s.api_key):
+        return Principal()
+    user = users.session_user(db, idv_session)
+    if user is not None:
+        if user.must_change_password and not request.url.path.startswith("/v1/auth/"):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Change your password first, under My account.")
+        return Principal(user=user)
+    if not s.login_required and not s.api_key:
+        return Principal()
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in, or send a valid X-API-Key")
 
 
-def admin_only(principal: Principal = Depends(require_key)) -> Principal:
-    """For routes that change settings, rules, training or data: a profile key is not enough."""
+def staff_only(principal: Principal = Depends(require_key)) -> Principal:
+    """For people of this organisation (any signed-in user): a profile key is not enough."""
     if principal.profile is not None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This key belongs to a profile and cannot do that.")
+    return principal
+
+
+def admin_only(principal: Principal = Depends(staff_only)) -> Principal:
+    """For routes that change settings, rules, training, users or data."""
+    if not principal.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a superadmin can do that.")
     return principal
 
 

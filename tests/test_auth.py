@@ -31,12 +31,12 @@ def test_key_is_generated_once_for_network_host(tmp_path):
     from app.auth import ensure_api_key
     from app.config import Settings
 
-    s = Settings(host="0.0.0.0", api_key="", storage_dir=tmp_path)
+    s = Settings(host="0.0.0.0", api_key="", allow_open_access=False, storage_dir=tmp_path)
     key = ensure_api_key(s)
     assert key and s.api_key == key and len(key) == 48
     assert (tmp_path / "api_key.txt").read_text().strip() == key
 
-    again = Settings(host="0.0.0.0", api_key="", storage_dir=tmp_path)
+    again = Settings(host="0.0.0.0", api_key="", allow_open_access=False, storage_dir=tmp_path)
     assert ensure_api_key(again) == key  # same key after a restart
 
     assert ensure_api_key(Settings(host="127.0.0.1", api_key="", storage_dir=tmp_path)) is None

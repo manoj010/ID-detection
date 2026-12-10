@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, require_key
+from app.auth import Principal, can_see, require_key, visible_profiles
 from app.config import get_settings
 from app.db import get_db
-from app.models import Check
+from app.models import Check, Profile
 from app.rules import identity as rules
 from app.services import profiles as profiles_svc
 from app.services.checks import iso
@@ -29,9 +29,10 @@ def list_customers(q: Optional[str] = None, profile: Optional[str] = None, limit
     stmt = (select(Check.external_ref, Check.profile_slug, func.count(Check.id), func.max(Check.created_at),
                    func.sum(case((Check.flagged.is_(True), 1), else_=0)))
             .where(Check.external_ref.is_not(None)).group_by(Check.external_ref, Check.profile_slug))
-    if principal.profile is not None:
-        stmt = stmt.where(Check.profile_id == principal.profile.id)
-    elif profile:
+    mine = visible_profiles(db, principal)
+    if mine is not None:
+        stmt = stmt.where(Check.profile_id.in_(mine))
+    if profile and principal.profile is None:
         stmt = stmt.where(Check.profile_slug == profile)
     if q:
         stmt = stmt.where(Check.external_ref.contains(q.strip()))
@@ -40,10 +41,18 @@ def list_customers(q: Optional[str] = None, profile: Optional[str] = None, limit
                       for r, p, n, last, f in rows]}
 
 
-@router.get("/{ref}")
+@router.get("/{ref:path}")  # a reference may contain "/"
 def get_customer(ref: str, profile: Optional[str] = None, db: Session = Depends(get_db),
                  principal: Principal = Depends(require_key)):
-    prof = principal.profile or (profiles_svc.by_slug(db, profile) if profile else None) or profiles_svc.default_profile(db)
+    prof = principal.profile or (profiles_svc.by_slug(db, profile) if profile else None)
+    if prof is None and principal.is_admin:
+        prof = profiles_svc.default_profile(db)
+    elif prof is None:  # a user who did not say which API: their own one that has this customer
+        mine = visible_profiles(db, principal)
+        found = db.scalar(select(Check.profile_id).where(Check.external_ref == ref, Check.profile_id.in_(mine)).limit(1))
+        prof = db.get(Profile, found) if found else None
+    if prof is None or not can_see(db, principal, prof.id):
+        raise HTTPException(404, "No documents for this customer")
     checks = db.scalars(select(Check).where(Check.external_ref == ref, Check.profile_id == prof.id)
                         .order_by(Check.created_at.asc())).all()
     if not checks:

@@ -67,6 +67,8 @@ class Check(Base):
     review_note: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[str | None] = mapped_column(String(191))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A user's review is training data only once the super admin agrees: pending, approved or rejected
+    training_status: Mapped[str | None] = mapped_column(String(16), index=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
@@ -207,6 +209,22 @@ class Profile(Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(191))
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The user who made it. None: the platform's own (only the super admin sees it)
+    owner_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Template(Base):
+    """A starting point for an API, kept by the super admin. Its overrides are copied into the new API,
+    so editing a template never changes APIs already made from it."""
+
+    __tablename__ = "templates"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(191))
     overrides: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -224,3 +242,61 @@ class ProfileKey(Base):
     label: Mapped[str | None] = mapped_column(String(191))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class User(Base):
+    """A person who signs in to the admin UI. Callers of the API use keys instead."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(16), default="user")  # superadmin | user
+    full_name: Mapped[str | None] = mapped_column(String(191))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # The plan as it was when assigned (editing a plan never changes existing users). None = no limit.
+    plan_id: Mapped[str | None] = mapped_column(String(32))
+    plan_name: Mapped[str | None] = mapped_column(String(191))
+    monthly_checks: Mapped[int | None] = mapped_column(Integer)
+    max_apis: Mapped[int | None] = mapped_column(Integer)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class Plan(Base):
+    """Limits the super admin gives to users. Empty = no limit."""
+
+    __tablename__ = "plans"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(191), unique=True)
+    monthly_checks: Mapped[int | None] = mapped_column(Integer)
+    max_apis: Mapped[int | None] = mapped_column(Integer)
+    trial_days: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ApiRequest(Base):
+    """One call that asked for a check, accepted or refused. Usage limits count these, so deleting a
+    check does not give the allowance back."""
+
+    __tablename__ = "api_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    owner_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    profile_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    profile_slug: Mapped[str | None] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(8))  # key | ui
+    units: Mapped[int] = mapped_column(Integer, default=0)  # documents accepted
+    status_code: Mapped[int] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)

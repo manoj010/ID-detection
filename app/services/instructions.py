@@ -60,8 +60,9 @@ DEFAULT_RULES: list[dict] = [
     {
         "builtin_key": "names_are_names", "kind": "prompt", "doc_type": None,
         "name": "Name fields hold names",
-        "text": "Every name field (the holder's full name, father's, mother's and grandfather's name) must hold a "
-                "person's name: letters only. A number, a code, a date or a place in a name field is a sign of forgery.",
+        "text": "A name that is printed on the document must be a person's name: letters only. A number, a code, a "
+                "date or a place printed as a name is a sign of forgery. Many documents print no parents' or "
+                "grandfather's name: a name line the document does not have is not a problem.",
     },
     {
         "builtin_key": "values_match_labels", "kind": "prompt", "doc_type": None,
@@ -74,12 +75,6 @@ DEFAULT_RULES: list[dict] = [
         "name": "No template placeholders",
         "text": "Numbers must look real. A number made only of zeros, of one repeated digit or of a counting "
                 "sequence, or the words SAMPLE or TEST, is a placeholder left over from a template.",
-    },
-    {
-        "builtin_key": "dates_agree", "kind": "prompt", "doc_type": None,
-        "name": "Dates agree",
-        "text": "A B.S. date and an A.D. date printed together must be the same day (the A.D. year is the B.S. year "
-                "minus 56 or 57). The issue date cannot be before the birth date.",
     },
     {
         "builtin_key": "photo_blends", "kind": "prompt", "doc_type": None,

@@ -25,7 +25,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.models import Check, Profile, ProfileKey, Rule, utcnow
+from app.models import Check, Profile, ProfileKey, Rule, Template, utcnow
 from app.services import confidence
 
 DEFAULT_SLUG = "default"
@@ -42,6 +42,7 @@ FACE_FIELDS = {
 TOP_KEYS = {"confidence", "face", "rules", "doc_types", "ocr_enabled", "callback_secret"}
 RULE_KEYS = {"enabled", "pattern", "severity"}
 
+# The templates a new installation starts with. After that they are rows the super admin edits.
 PRESETS = {
     "kyc": {"name": "KYC (strict)", "overrides": {
         "confidence": {"docshield": 90, "docuguard": 90, "face": 80},
@@ -81,6 +82,41 @@ def clean_slug(value: str | None) -> str:
     if not slug:
         raise ValueError("A profile needs a short name for its slug (letters, digits, dashes), for example kyc.")
     return slug
+
+
+def free_slug(db: Session, slug: str, username: str) -> str:
+    """slug, or when it is taken slug-username (then -2, -3...)."""
+    if not by_slug(db, slug):
+        return slug
+    base = clean_slug(f"{slug[:40]}-{username}")[:60]
+    candidate, n = base, 2
+    while by_slug(db, candidate):
+        candidate, n = f"{base}-{n}", n + 1
+    return candidate
+
+
+# ── Templates ────────────────────────────────────────────────────────────
+
+def seed_templates(db: Session) -> None:
+    """Only while there is no template at all, so the super admin's edits and deletions stay."""
+    if db.scalar(select(Template.id).limit(1)):
+        return
+    for slug, preset in PRESETS.items():
+        db.add(Template(slug=slug, name=preset["name"], overrides=preset["overrides"]))
+    db.commit()
+
+
+def template_by_slug(db: Session, slug: str | None) -> Template | None:
+    return db.scalars(select(Template).where(Template.slug == slug)).first() if slug else None
+
+
+def copy_of(db: Session, template: Template) -> dict:
+    """The template's overrides for a new API, without rules that have since been deleted."""
+    overrides = dict(template.overrides or {})
+    if overrides.get("rules"):
+        known = {k for r in db.scalars(select(Rule)).all() for k in (r.id, r.builtin_key) if k}
+        overrides["rules"] = {k: v for k, v in overrides["rules"].items() if k in known}
+    return overrides
 
 
 # ── Keys ─────────────────────────────────────────────────────────────────

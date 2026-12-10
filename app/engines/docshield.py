@@ -44,7 +44,8 @@ DOC_GUIDANCE = {
     ),
     "national_id": (
         "This should be a Nepal National Identity Card (राष्ट्रिय परिचयपत्र), a printed plastic card with a chip "
-        "and a National Identity Number. Text on a genuine card is uniformly printed."
+        "and a National Identity Number. Text on a genuine card is uniformly printed. It has no machine-readable "
+        "(MRZ) lines and prints no parents' names: their absence is NOT a sign of forgery."
     ),
     "passport": (
         "This should be the data page of a Nepali passport. Copy the two machine-readable lines at the bottom "
@@ -113,7 +114,8 @@ SIDE_GUIDANCE = {
 
 
 # Fields a document never prints. The model fills them anyway (a "father's name" made from the surname).
-_NEVER_ON_NATIONAL_ID = ("father_name", "mother_name", "grandfather_name", "birth_place", "foreign_passport_number")
+_NEVER_ON_NATIONAL_ID = ("father_name", "mother_name", "grandfather_name", "birth_place", "foreign_passport_number",
+                         "mrz_lines")
 NOT_PRINTED = {
     "national_id": _NEVER_ON_NATIONAL_ID,
     "national_id_front": _NEVER_ON_NATIONAL_ID,
@@ -127,7 +129,7 @@ def drop_unprinted(fields: dict | None, doc_type: str | None) -> None:
     kind = str((fields or {}).get("document_kind") or "").lower()
     # the type can be guessed wrong: a reading that says it is a citizenship certificate keeps its fields
     if fields and not (("citizenship" in kind and "national" not in kind) or "नागरिकताको" in kind):
-        fields.update({k: "" for k in NOT_PRINTED.get(doc_type or "", ()) if k in fields})
+        fields.update({k: [] if k == "mrz_lines" else "" for k in NOT_PRINTED.get(doc_type or "", ()) if k in fields})
 
 
 def _guidance(doc_type: str | None) -> str:
@@ -291,12 +293,16 @@ def normalize_regions(items, w: int, h: int) -> list[dict]:
 # The model states that B.S. and A.D. dates agree (or not) without converting them, so such claims are dropped;
 # app.rules.fields.date_pairs does the real comparison. A line about how the text looks is kept.
 _BS = re.compile(r"\bB\.?S\b|Bikram", re.I)
-_CLAIM = re.compile(r"convers|convert|consisten|inconsisten|match|agree|correspond|equivalen|same day|accura|years? ahead", re.I)
+_CLAIM = re.compile(r"discrepan|differ|conflict|convers|convert|consisten|inconsisten|match|agree|correspond|equivalen|same day|accura|years? ahead", re.I)
 _VISUAL = re.compile(r"font|\bink\b|align|spacing|\bsize|sharp|blur|colou?r|paste|overwrit|edited", re.I)
 
 
 def _date_claim(text: str) -> bool:
     return bool(_BS.search(text) and _CLAIM.search(text) and not _VISUAL.search(text))
+
+
+# a complaint the model also listed as a reason the document looks real
+_COMPLAINT = re.compile(r"^\W*(incorrect|inconsisten|incongru|lack|missing|discrepan|mismatch|absen|suspicious|irregular|invalid)", re.I)
 
 
 def normalize(obj: dict) -> dict:
@@ -313,6 +319,8 @@ def normalize(obj: dict) -> dict:
     if swapped:
         real, fake = fake, real
     real, fake = ([x for x in items if not _date_claim(x)] for items in (real, fake))
+    if verdict == "fake":
+        real = [x for x in real if not _COMPLAINT.search(x)]
     # split into sentences without breaking "B.S. " or "A.D. "
     sentences = re.split(r"(?<=[.!?])(?<!B\.S\.)(?<!A\.D\.)\s+", str(obj.get("summary") or ""))
     return {

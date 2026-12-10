@@ -23,7 +23,7 @@ and call a genuine National ID fake; without them it read the card correctly. Fi
 was read, so they do not have that problem. Turn instructions on one at a time and compare.
 
 - Instructions, all documents: names are names · values sit under their own label · no template
-  placeholders (0000000000, 123456789, SAMPLE) · B.S. and A.D. dates agree · the photo belongs
+  placeholders (0000000000, 123456789, SAMPLE) · the photo belongs
   to the card (same print quality).
 - Instruction, citizenship: the layout of a (non-resident) citizenship certificate, including
   ancestral numbers that must not be zeros.

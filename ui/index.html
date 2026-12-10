@@ -6,28 +6,165 @@
   <title>ID Verify</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232f5bea%27/%3E%3Cpath d=%27M9 17l5 5 9-11%27 fill=%27none%27 stroke=%27white%27 stroke-width=%273.5%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E" />
   <meta name="color-scheme" content="light" />
-  <link rel="stylesheet" href="styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header>
-    <h1>ID Verify</h1>
-    <nav>
-      <button data-tab="check" class="active">Check</button>
-      <button data-tab="review">Review</button>
-      <button data-tab="customers">Customers</button>
-      <button data-tab="rules">Rules</button>
-      <button data-tab="profiles">Profiles</button>
-      <button data-tab="training">Training</button>
-      <button data-tab="models">Models</button>
-      <button data-tab="settings">Settings</button>
-    </nav>
-    <div class="status" id="health">…</div>
-  </header>
+  <div id="login" class="login" hidden>
+    <div class="brand">
+      <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="grid-lines"></div>
+      <div class="brand-name"><span class="brand-dot"><i></i></span>ID Verify</div>
+      <div class="brand-body">
+        <h2 id="tip-title">Check a document in one go</h2>
+        <p id="tip-text">Text, image and photo checks run side by side, then your rules decide.</p>
+        <div class="tip-dots" id="tip-dots"></div>
+        <div class="demo">
+          <div class="demo-head"><span><i></i>Live check · National ID</span><span>just now</span></div>
+          <ul id="demo-steps">
+            <li>Reading the text</li><li>Checking the image for editing</li><li>Checking the photo</li><li>Applying the rules</li>
+          </ul>
+          <div class="demo-result" id="demo-result">Likely real · sent to the record</div>
+        </div>
+        <div class="chips-row"><span>Citizenship</span><span>National ID</span><span>Passport</span><span>Driving licence</span><span>Selfie</span></div>
+      </div>
+      <p class="brand-foot">ID Verify</p>
+    </div>
+    <div class="signin">
+      <form id="login-form">
+        <p class="greet" id="greet">Welcome</p>
+        <h1 id="login-title">Sign in to ID Verify</h1>
+        <p class="muted">Pick up the checks waiting for you.</p>
+        <p class="login-error" id="login-msg" role="alert" hidden></p>
+        <div id="signup-name" hidden><label for="signup-full">Your name</label>
+          <div class="field"><input id="signup-full" name="full_name" autocomplete="name" /></div></div>
+        <label for="login-user">Username</label>
+        <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><input id="login-user" name="username" autocomplete="username" placeholder="your username" required /></div>
+        <label for="login-pass">Password</label>
+        <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+          <button type="button" class="peek" id="peek" aria-label="Show password"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+        <p class="caps" id="caps" hidden>Caps Lock is on</p>
+        <label class="remember"><input type="checkbox" name="remember" /> Keep me signed in on this device</label>
+        <button type="submit" class="signin-btn">Sign in <span aria-hidden="true">→</span></button>
+        <button type="button" class="link" id="signup-switch" hidden>Create an account</button>
+        <p class="signin-foot"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Accounts are added by your superadmin</p>
+      </form>
+    </div>
+  </div>
 
+  <div class="app">
+    <aside class="rail" aria-label="Sections">
+      <div class="logo" aria-hidden="true"><i></i></div>
+      <button type="button" class="rail-btn active" data-section="overview"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></svg><span>Overview</span></button>
+      <button type="button" class="rail-btn" data-section="verify"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>Verify</span></button>
+      <button type="button" class="rail-btn" data-section="setup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Setup</span></button>
+      <button type="button" class="rail-btn" data-section="ai"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Models</span></button>
+      <button type="button" class="rail-btn" data-section="system"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>System</span></button>
+      <div class="rail-foot" id="who" hidden>
+        <button type="button" class="avatar" popovertarget="user-menu" aria-label="Account menu"><span id="who-name"></span><i class="online" id="online"></i></button>
+        <span class="rail-app">ID Verify</span>
+      </div>
+    </aside>
+    <div class="menu" id="user-menu" popover>
+      <div class="menu-head"><b id="menu-name"></b><span id="menu-role"></span></div>
+      <button type="button" data-go="account"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg> My account</button>
+      <button type="button" data-go="account" data-focus="current_password"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Change password</button>
+      <button type="button" data-go="users" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.5"/></svg> Users</button>
+      <button type="button" data-go="settings" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg> Settings</button>
+      <button type="button" class="menu-out" id="sign-out"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/></svg> Sign out</button>
+    </div>
+    <aside class="panel">
+      <div class="panel-title" id="panel-title">Overview</div>
+      <p class="panel-cap">Pages</p>
+      <nav>
+      <div data-group="overview" data-title="Overview">
+        <button type="button" data-tab="dashboard" class="active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></svg><span>Dashboard</span></button>
+        <button type="button" data-tab="results"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h0M4 12h0M4 18h0"/></svg><span>Results</span></button>
+        <button type="button" data-tab="reports"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg><span>Reports</span></button>
+      </div>
+      <div data-group="verify" data-title="Verify" hidden>
+        <button type="button" data-tab="check"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>Check</span></button>
+        <button type="button" data-tab="review"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg><span>Review</span></button>
+        <button type="button" data-tab="customers"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Customers</span></button>
+      </div>
+      <div data-group="setup" data-title="Setup" hidden>
+        <button type="button" data-tab="rules" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Rules</span></button>
+        <button type="button" data-tab="profiles"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span>APIs</span></button>
+        <button type="button" data-tab="templates" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span>Templates</span></button>
+      </div>
+      <div data-group="ai" data-title="Models" hidden>
+        <button type="button" data-tab="training" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Training</span></button>
+        <button type="button" data-tab="models" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Models</span></button>
+      </div>
+      <div data-group="system" data-title="System" hidden>
+        <button type="button" data-tab="settings" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>Settings</span></button>
+        <button type="button" data-tab="users" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Users</span></button>
+        <button type="button" data-tab="plans" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Plans</span></button>
+        <button type="button" data-tab="account"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>My account</span></button>
+      </div>
+      </nav>
+    </aside>
+    <div class="content">
+      <div class="topbar"><button type="button" class="status-btn" popovertarget="health"><i class="dot" id="status-dot"></i><span id="status-text">Checking…</span></button></div>
+      <div class="status menu" id="health" popover>…</div>
   <main id="main">
+    <p class="warn-note" id="must-change" hidden>Choose your own password to continue.</p>
+    <p class="warn-note" id="default-password" hidden>You are using the default password. Anyone who can reach this server can guess it:
+      change it under <b>My account</b>.</p>
+    <section id="tab-dashboard" class="tab active">
+      <div class="page-head"><div><h1>Dashboard</h1><p>What your APIs have been doing.</p></div></div>
+      <form id="dash-filter" class="card row-form">
+        <label>Period <select id="dash-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+      </form>
+      <div id="dash-body"></div>
+    </section>
+
+    <section id="tab-results" class="tab">
+      <div class="page-head"><div><h1>Results</h1><p>Every document received, with what was read from it. Open one to see the image and decide.</p></div>
+        <a class="button" id="results-csv" download>Download CSV</a></div>
+      <form id="results-filter" class="card row-form">
+        <label>From <input type="date" name="start" /></label>
+        <label>To <input type="date" name="end" /></label>
+        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+        <label>Result <select name="verdict"><option value="">All</option><option value="likely_real">Likely real</option><option value="suspected_fake">Suspected fake</option><option value="inconclusive">Inconclusive</option></select></label>
+        <label>Flagged <select name="flagged"><option value="">All</option><option value="true">Flagged only</option><option value="false">Not flagged</option></select></label>
+      </form>
+      <div id="results-body"></div>
+    </section>
+
+    <section id="tab-reports" class="tab">
+      <div class="page-head"><div><h1>Reports</h1><p>Totals for a period, to print or save as PDF. The CSV has one line per document.</p></div>
+        <div class="row-form"><button type="button" id="report-print">Print / PDF</button><a class="button secondary" id="report-csv" download>Download CSV</a></div></div>
+      <form id="report-filter" class="card row-form">
+        <label>From <input type="date" name="start" /></label>
+        <label>To <input type="date" name="end" /></label>
+        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+      </form>
+      <div id="report-body"></div>
+    </section>
+
+    <section id="tab-plans" class="tab">
+      <div class="page-head"><div><h1>Plans</h1><p>Limits you give to users. A change to a plan affects only users given it afterwards. Sign-up uses the oldest plan.</p></div>
+        <button type="button" id="plan-add">+ Add plan</button></div>
+      <p id="plans-msg" class="muted" role="status"></p>
+      <div id="plans-list"></div>
+      <dialog id="plan-dialog">
+        <form id="plan-form">
+          <h2 id="plan-title">Add plan</h2>
+          <label>Name <input name="name" required autocomplete="off" placeholder="Starter" /></label>
+          <label>Checks a month (empty = no limit) <input type="number" name="monthly_checks" min="0" /></label>
+          <label>APIs (empty = no limit) <input type="number" name="max_apis" min="0" /></label>
+          <label>Ends after this many days (empty = never) <input type="number" name="trial_days" min="1" max="3650" /></label>
+          <p class="err" id="plan-msg" role="alert"></p>
+          <div class="row-form"><button type="submit">Save plan</button><button type="button" class="secondary" id="plan-cancel">Cancel</button></div>
+        </form>
+      </dialog>
+    </section>
+
     <!-- CHECK -->
-    <section id="tab-check" class="tab active">
+    <section id="tab-check" class="tab">
+      <div class="page-head"><div><h1>Check documents</h1><p>Upload one document or several. Each one is read, inspected for editing and compared with your rules.</p></div></div>
       <form id="check-form" class="card">
         <label class="dropzone" id="dropzone" for="check-files">
           <input type="file" id="check-files" class="sr-only" accept="image/jpeg,image/png,image/webp" multiple />
@@ -35,10 +172,11 @@
           <strong>Drop images here, or click to choose</strong>
           <span>JPG, PNG or WebP. You can add more one by one, or paste a screenshot. Send a citizenship and a selfie of the same person together to compare their faces.</span>
         </label>
+        <div class="done-line"><b id="check-done-name"></b><button type="button" class="secondary" id="check-again">Check another</button></div>
         <div id="check-files-list" class="picked"></div>
         <div class="row-form">
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
-          <label id="check-profile-label" hidden>Profile <select id="check-profile"></select></label>
+          <label id="check-profile-label" hidden>API <select id="check-profile"></select></label>
           <button type="submit" class="btn-lg">Run check</button>
         </div>
       </form>
@@ -47,14 +185,16 @@
 
     <!-- REVIEW -->
     <section id="tab-review" class="tab">
+      <div class="page-head"><div><h1>Review</h1><p>Confirm or overrule the checks. Your decision is what the training learns from.</p></div></div>
       <div class="card row-form">
         <label>Show <select id="review-filter">
           <option value="pending">Waiting for review</option>
           <option value="flagged">Flagged only</option>
           <option value="reviewed">Reviewed</option>
+          <option value="approval" data-admin>Users' reviews to approve</option>
           <option value="all">All</option>
         </select></label>
-        <label id="review-profile-label" hidden>Profile <select id="review-profile"></select></label>
+        <label id="review-profile-label" hidden>API <select id="review-profile"></select></label>
         <label>Reviewer name <input id="reviewer-name" placeholder="shown on the decision" /></label>
         <button id="review-refresh" type="button">Refresh</button>
       </div>
@@ -66,6 +206,7 @@
 
     <!-- CUSTOMERS: one customer's documents side by side -->
     <section id="tab-customers" class="tab">
+      <div class="page-head"><div><h1>Customers</h1><p>Everything one customer has sent, side by side.</p></div></div>
       <div class="card row-form">
         <label>Find customer (external ref) <input id="customer-q" placeholder="part of the ref" /></label>
         <button id="customer-refresh" type="button">Search</button>
@@ -78,8 +219,7 @@
 
     <!-- RULES: what DocShield is told, and tests on the fields it reads -->
     <section id="tab-rules" class="tab">
-      <p class="muted">Rules steer every check. <b>Instructions</b> are given to the AI reader that checks the text and content (it follows them loosely).
-        <b>Field tests</b> run in code on the values read from the document, so they are reliable: a failed test flags the check.</p>
+      <div class="page-head"><div><h1>Rules</h1><p>Instructions are given to the AI reader, which follows them loosely. Field tests run in code, so a failed test reliably flags the check.</p></div></div>
       <div class="card">
         <h2>Confidence needed to trust a "real" answer</h2>
         <p class="muted">If an engine says real but is less sure than this percentage, the check is not called likely real: it goes to staff review.</p>
@@ -104,25 +244,39 @@
     </section>
 
     <!-- PROFILES: one set of settings per use case (kyc, insurance...) -->
+    <section id="tab-templates" class="tab">
+      <div class="page-head"><div><h1>Templates</h1><p>Starting points users pick when they create an API. Each API gets its own copy, so a change here only affects APIs made afterwards.</p></div></div>
+      <form id="template-new" class="card row-form">
+        <label>Name <input name="name" required placeholder="Banking" /></label>
+        <label>Short id (slug) <input name="slug" placeholder="banking (from the name if empty)" /></label>
+        <label>Start from <select name="preset" id="template-preset"><option value="">Nothing (the defaults)</option></select></label>
+        <button type="submit">Create template</button>
+        <span id="template-new-msg" class="muted"></span>
+      </form>
+      <div class="split">
+        <ul id="template-list" class="list"></ul>
+        <div id="template-detail"><p class="muted">Pick a template on the left.</p></div>
+      </div>
+    </section>
+
     <section id="tab-profiles" class="tab">
-      <p class="muted">A profile is a use case, for example <b>kyc</b> or <b>insurance</b>. It has its own API keys (the key decides the profile)
-        and can change the confidence bars, face match limits, rule values (such as the minimum age), accepted document types and
-        more. Anything it does not change follows the defaults in the Rules and Settings tabs. Customers are kept apart per profile.</p>
+      <div class="page-head"><div><h1>APIs</h1><p>One API per use case, such as KYC or insurance, each with its own keys and settings. Anything it does not change follows the platform defaults.</p></div></div>
       <form id="profile-new" class="card row-form">
         <label>Name <input name="name" required placeholder="KYC" /></label>
         <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
         <label>Start from <select name="preset" id="profile-preset"><option value="">Nothing (the defaults)</option></select></label>
-        <button type="submit">Create profile</button>
+        <button type="submit">Create API</button>
         <span id="profile-new-msg" class="muted"></span>
       </form>
       <div class="split">
         <ul id="profile-list" class="list"></ul>
-        <div id="profile-detail"><p class="muted">Pick a profile on the left.</p></div>
+        <div id="profile-detail"><p class="muted">Pick an API on the left.</p></div>
       </div>
     </section>
 
     <!-- TRAINING -->
     <section id="tab-training" class="tab">
+      <div class="page-head"><div><h1>Training</h1><p>Labelled samples and training runs for the image check.</p></div></div>
       <div class="grid2">
         <div class="card">
           <h2>Dataset</h2>
@@ -158,14 +312,12 @@
 
     <!-- SETTINGS: what used to be edited in .env -->
     <section id="tab-settings" class="tab">
-      <p class="muted">These replace the matching lines of <code>.env</code>. A value saved here is kept in the database and wins over
-        <code>.env</code>; <b>Use .env value</b> removes it. They apply to the next check, no restart. Server address, port, database and
-        folders still come from <code>.env</code> / Docker.</p>
+      <div class="page-head"><div><h1>Settings</h1><p>Saved values are stored in the database and apply to the next check.</p></div></div>
       <form id="settings-form"></form>
       <section class="card danger-zone" id="danger-zone">
         <h2>Danger zone: delete all data</h2>
         <p class="muted">Start over. This permanently deletes every check, customer, training sample, training run and trained model, and
-          their files (uploaded documents, face crops, training images). It keeps the built-in models, <code>.env</code> and, unless you tick
+          their files (uploaded documents, face crops, training images). It keeps the built-in models and, unless you tick
           the box, your rules, confidence bars and settings. It cannot be undone.</p>
         <div id="danger-summary" class="muted"></div>
         <label class="check"><input type="checkbox" id="danger-config" /> Also reset my rules, confidence bars and settings to the defaults</label>
@@ -177,8 +329,66 @@
       </section>
     </section>
 
+    <!-- MY ACCOUNT: your name and password; a superadmin also manages the other users -->
+    <section id="tab-account" class="tab">
+      <div class="page-head"><div><h1>My account</h1><p>Your name and password.</p></div></div>
+      <form id="account-form" class="card set-card">
+        <div class="set-head"><div><h2>Account</h2><p class="muted">Who you are signed in as.</p></div></div>
+          <div class="set-row"><div class="set-label"><label for="account-username">Username</label><div class="muted small">Cannot be changed.</div></div>
+            <div class="set-input"><input id="account-username" disabled /></div></div>
+          <div class="set-row"><div class="set-label"><label for="account-name">Full name</label><div class="muted small">Shown on your review decisions.</div></div>
+            <div class="set-input"><input id="account-name" name="full_name" maxlength="191" placeholder="optional" /></div></div>
+          <div class="form-foot"><p id="account-msg" class="muted" role="status"></p><button type="submit">Save</button></div>
+      </form>
+      <form id="password-form" class="card set-card">
+        <div class="set-head"><div><h2>Change password</h2><p class="muted">Changing it signs you out on other devices.</p></div></div>
+          <div class="set-row"><div class="set-label"><label for="pw-current">Current password</label></div>
+            <div class="set-input"><input id="pw-current" type="password" name="current_password" autocomplete="current-password" required /></div></div>
+          <div class="set-row"><div class="set-label"><label for="pw-new">New password</label><div class="muted small">8 characters or more.</div></div>
+            <div class="set-input"><input id="pw-new" type="password" name="new_password" autocomplete="new-password" minlength="8" required /></div></div>
+          <div class="set-row"><div class="set-label"><label for="pw-again">New password again</label></div>
+            <div class="set-input"><input id="pw-again" type="password" name="again" autocomplete="new-password" minlength="8" required /></div></div>
+          <div class="form-foot"><p id="password-msg" class="muted" role="status"></p><button type="submit">Change password</button></div>
+      </form>
+    </section>
+
+    <!-- USERS (superadmin) -->
+    <section id="tab-users" class="tab">
+      <div class="page-head"><div><h1>Users</h1><p>A <b>user</b> runs checks, reviews them and looks up customers. A <b>superadmin</b> also manages rules, profiles, training, settings and users.</p></div>
+        <button type="button" id="user-add">+ Add user</button></div>
+      <div class="card filter-bar">
+        <label class="grow">Search <input id="user-q" placeholder="Name or username…" /></label>
+        <label>Role <select id="user-role"><option value="">All roles</option><option value="superadmin">Superadmin</option><option value="user">User</option></select></label>
+      </div>
+      <p id="user-msg" class="muted" role="status"></p>
+      <div id="users-list"></div>
+      <dialog id="reset-dialog">
+        <form id="reset-form">
+          <h2>Reset password</h2>
+          <p class="muted" id="reset-who"></p>
+          <label>New password (8 characters or more) <input type="password" name="password" minlength="8" required autocomplete="new-password" /></label>
+          <p class="err" id="reset-msg" role="alert"></p>
+          <div class="row-form"><button type="submit">Save password</button><button type="button" class="secondary" id="reset-cancel">Cancel</button></div>
+        </form>
+      </dialog>
+      <dialog id="user-dialog">
+        <form id="user-new">
+          <h2>Add user</h2>
+          <label>Username <input name="username" required autocomplete="off" /></label>
+          <label>Full name <input name="full_name" autocomplete="off" /></label>
+          <label>Password (empty = make one for me) <input type="password" name="password" minlength="8" autocomplete="new-password" /></label>
+          <label>Plan <select name="plan_id" id="user-plan"><option value="">No limits</option></select></label>
+          <label class="check"><input type="checkbox" name="must_change_password" checked /> Ask them to change the password at first sign-in</label>
+          <label>Role <select name="role"><option value="user">User</option><option value="superadmin">Superadmin</option></select></label>
+          <p class="err" id="user-new-msg" role="alert"></p>
+          <div class="row-form"><button type="submit">Create user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
+        </form>
+      </dialog>
+    </section>
+
     <!-- MODELS -->
     <section id="tab-models" class="tab">
+      <div class="page-head"><div><h1>Models</h1><p>The image models in use.</p></div></div>
       <div id="models"></div>
     </section>
 
@@ -208,8 +418,24 @@
         </div>
       </form>
       </dialog>
+      <dialog id="ui-dialog" aria-labelledby="ui-dialog-title">
+        <form id="ui-dialog-form">
+          <h2 id="ui-dialog-title"></h2>
+          <p id="ui-dialog-msg"></p>
+          <label id="ui-dialog-field" hidden>
+            <span id="ui-dialog-label"></span>
+            <input id="ui-dialog-input" />
+          </label>
+          <div class="row-form ui-dialog-actions">
+            <button type="button" class="secondary" id="ui-dialog-cancel">Cancel</button>
+            <button type="submit" id="ui-dialog-ok">OK</button>
+          </div>
+        </form>
+      </dialog>
   </main>
+    </div>
+  </div>
 
-  <script src="app.js" type="module"></script>
+  <script src="/app.js" type="module"></script>
 </body>
 </html>

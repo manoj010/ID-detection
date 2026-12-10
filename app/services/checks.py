@@ -174,6 +174,24 @@ def doc_type_result(used, source, type_info, docuguard, fields, photo_only) -> d
 PROGRESS: dict[str, dict] = {}
 
 
+def step_result(name: str, out, ms: int, check: Check) -> dict:
+    """What one finished step found, small enough to show while the others are still running."""
+    result: dict = {"step": name, "ms": ms}
+    if name in ("docshield", "docuguard"):
+        result["verdict"] = (out or {}).get("verdict") or "failed"
+    elif name == "face":
+        face = out[0] if out else {}
+        result["status"] = face.get("status", "unavailable")
+        bbox = (face.get("photo") or {}).get("bbox")
+        if bbox and check.width and check.height:
+            x1, y1, x2, y2 = bbox
+            left, top = max(0, x1), max(0, y1)
+            result["box"] = [round(100 * left / check.width, 2), round(100 * top / check.height, 2),
+                             round(100 * (min(check.width, x2) - left) / check.width, 2),
+                             round(100 * (min(check.height, y2) - top) / check.height, 2)]
+    return result
+
+
 def process_check(db: Session, check: Check) -> Check:
     """Run every engine and rule on a stored check and record the verdict."""
     started = time.monotonic()
@@ -186,7 +204,7 @@ def process_check(db: Session, check: Check) -> Check:
     hint, ref = check.doc_type_hint, check.external_ref
     notes: list[str] = []
     timings: dict[str, int] = {}
-    progress = PROGRESS[check.id] = {"steps": [], "done": []}
+    progress = PROGRESS[check.id] = {"steps": [], "done": [], "results": []}
     # No type given: DocShield names it first (a short question), so every later step knows what it is judging
     type_info = None
     if not hint and settings.docshield_enabled and getattr(engines.docshield, "configured", False):
@@ -194,6 +212,7 @@ def process_check(db: Session, check: Check) -> Check:
         t0 = time.monotonic()
         type_info = doctype.detect(lambda: engines.docshield.classify(content, check.image_mime, image))
         timings["type"] = int((time.monotonic() - t0) * 1000)
+        progress["results"].append(step_result("type", type_info, timings["type"], check))
         progress["done"].append("type")
         if type_info and type_info.get("adopted"):
             hint = type_info["type"]
@@ -204,10 +223,13 @@ def process_check(db: Session, check: Check) -> Check:
 
     def timed(name, fn, *args):
         t = time.monotonic()
+        out = None
         try:
-            return fn(*args)
+            out = fn(*args)
+            return out
         finally:
             timings[name] = int((time.monotonic() - t) * 1000)
+            progress["results"].append(step_result(name, out, timings[name], check))
             progress["done"].append(name)
 
     runs = {"docshield": settings.docshield_enabled and not photo_only,
@@ -327,8 +349,9 @@ def run_check(db: Session, *, content: bytes, doc_type: str | None,
 
 
 def review(db: Session, check: Check, *, label: str, doc_type: str, fraud_type: str | None,
-           note: str | None, by: str) -> TrainingSample:
-    """Record the staff decision and keep it as this check's training sample (replacing any earlier one)."""
+           note: str | None, by: str, train: bool = True) -> TrainingSample | None:
+    """Record the decision. With train (the super admin) it becomes this check's training sample, replacing
+    any earlier one; without (a user) it waits for approval and an earlier sample is dropped."""
     if label not in ("real", "fake"):
         raise ValueError("label must be 'real' or 'fake'")
     slug = normalize_doc_type(doc_type)
@@ -345,6 +368,17 @@ def review(db: Session, check: Check, *, label: str, doc_type: str, fraud_type: 
     check.reviewed_at = utcnow()
 
     sample = db.scalars(select(TrainingSample).where(TrainingSample.check_id == check.id)).first()
+    if not train:
+        check.training_status = "pending"
+        path = sample.image_path if sample else None
+        if sample:
+            db.delete(sample)
+        db.commit()
+        if path and not db.scalar(select(TrainingSample.id).where(TrainingSample.image_path == path)):
+            storage.absolute(path).unlink(missing_ok=True)
+        return None
+    if check.training_status:
+        check.training_status = "approved"
     if sample is None:
         sample = TrainingSample(
             check_id=check.id,
@@ -398,6 +432,7 @@ def serialize(check: Check, sample_id: str | None = None) -> dict:
             "by": check.reviewed_by,
             "at": iso(check.reviewed_at),
             "training_sample_id": sample_id,
+            "training_status": check.training_status,
         },
         "created_at": iso(check.created_at),
     }

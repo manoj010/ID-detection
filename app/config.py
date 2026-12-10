@@ -19,9 +19,12 @@ class Settings(BaseSettings):
     # The server will not listen beyond this computer without one unless ALLOW_OPEN_ACCESS=true.
     api_key: str = ""
     allow_open_access: bool = False
+    # The API needs a signed-in user or a key. false = open when API_KEY is empty (only for 127.0.0.1)
+    login_required: bool = True
 
     storage_dir: Path = ROOT / "storage"
     builtin_models_dir: Path = ROOT / "models"
+    signup_enabled: bool = False
     max_upload_mb: int = 10
 
     # Background checks (POST /v1/checks mode=async): parallel workers, and the key used to sign
@@ -35,7 +38,7 @@ class Settings(BaseSettings):
     docshield_auth_header: str = "Authorization"
     docshield_auth_scheme: str = "Bearer"
     docshield_model: str = "docshield-7b"
-    docshield_temperature: float = 0.2
+    docshield_temperature: float = 0.0
     docshield_timeout: float = 300.0
     docshield_structured: bool = True
     # /health sends a tiny real request to DocShield at most this often

@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Check, ConfidenceRule, Profile, ProfileKey, Rule, Setting, TrainedModel, TrainingRun, TrainingSample
+from app.models import ApiRequest, Check, ConfidenceRule, Profile, ProfileKey, Rule, Setting, Template, TrainedModel, TrainingRun, TrainingSample
 
 log = logging.getLogger(__name__)
 
@@ -72,10 +72,10 @@ def reset(db: Session, include_config: bool = False) -> dict:
 
     before = summary(db)
     # children before parents
-    for model in (TrainingSample, TrainedModel, TrainingRun, Check):
+    for model in (TrainingSample, TrainedModel, TrainingRun, Check, ApiRequest):
         db.execute(delete(model))
     if include_config:
-        for model in (Rule, ConfidenceRule, Setting, ProfileKey):
+        for model in (Rule, ConfidenceRule, Setting, ProfileKey, Template):
             db.execute(delete(model))
         db.execute(delete(Profile).where(Profile.is_default.is_(False)))
         db.execute(update(Profile).values(overrides={}))
@@ -83,10 +83,11 @@ def reset(db: Session, include_config: bool = False) -> dict:
     removed_files = sum(_empty(p) for p in _dirs().values())
 
     if include_config:
-        from app.services import app_settings, confidence, instructions
+        from app.services import app_settings, confidence, instructions, profiles
 
         instructions.seed_defaults(db)
         confidence.seed_defaults(db)
+        profiles.seed_templates(db)
         app_settings.apply(db)
     log.warning("All data deleted (%s)", before)
     return {"deleted": before, "files_removed": removed_files, "config_reset": include_config}

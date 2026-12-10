@@ -36,3 +36,12 @@ def test_a_certificate_read_under_the_wrong_type_keeps_its_names():
     fields = {"document_kind": "Nepal citizenship certificate, front", "father_name": "Surya Thing"}
     drop_unprinted(fields, "national_id_front")
     assert fields["father_name"] == "Surya Thing"
+
+
+def test_complaints_are_not_shown_as_reasons_it_looks_real():
+    r = normalize({"verdict": "fake", "confidence": 95,
+                   "fake_indicators": ["Discrepancy between B.S. and A.D. dates", "Text where names expected"],
+                   "real_indicators": ["Incorrect data in name fields", "Lack of machine-readable lines",
+                                       "No inconsistency in the fonts"]})
+    assert r["fake_indicators"] == ["Text where names expected"]
+    assert r["real_indicators"] == ["No inconsistency in the fonts"]

@@ -42,6 +42,7 @@ EDITABLE: dict[str, tuple[str, str, str, str]] = {
     "face_match_threshold": ("Photo check (faces)", "Same person at or above", "float", "Match % between two photos."),
     "face_match_threshold_aged": ("Photo check (faces)", "Same person, photos years apart", "float", "Lower bar when the photos are far apart in time."),
     "face_different_threshold": ("Photo check (faces)", "Different person below", "float", "Match % under which two photos are clearly different people."),
+    "signup_enabled": ("Accounts", "Allow public sign-up", "bool", "Anyone who can reach this server can make an account on the oldest plan. Use HTTPS first."),
     "duplicate_max_distance": ("Other", "Duplicate image distance (0-64)", "int", "At or below this the same document counts as sent before."),
     "max_upload_mb": ("Other", "Largest upload (MB)", "int", ""),
     "min_activate_val_acc": ("Other", "Trained model: minimum accuracy to go live (0-1)", "float", ""),

@@ -2,7 +2,7 @@
 
 ## 0. The quick way
 
-On the new computer: install Docker, unzip the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing) into the project folder, then run
+On the new computer: install Docker, unzip the [model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) into the project folder, then run
 
 ```
 .\setup.ps1        # Windows (PowerShell)
@@ -16,10 +16,11 @@ It checks Docker, installs and verifies the models, creates `.env`, asks for the
 | Item | How |
 |---|---|
 | Code | `git clone git@github.com:manoj010/ID-detection.git` |
-| Model files (8 × `.pth`, ~560 MB) | Not in git. Get the [model pack](https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing) (one download), unzip it into `model-pack/` and run `model-pack/install.ps1` (or `.sh`): it copies them into `models/` and checks the hashes |
+| Model files (8 × `.pth`, ~560 MB) | Not in git. Get the [model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) (one download), unzip it into `model-pack/` and run `model-pack/install.ps1` (or `.sh`): it copies them into `models/` and checks the hashes |
 | Face model (InsightFace `buffalo_l`, ~280 MB) | Included in the model pack (installed to `storage/insightface/`, which Docker mounts). Without it, it downloads on the first check and stays there |
 | Settings | Nothing to do for Docker: every setting has a default in `docker-compose.yml`. Overrides go in an optional `.env` (section 3) |
-| Old data | Not needed: this machine only has test data |
+| Nepali real/fake model and its training set | Optional. They hold real people's ID images, so they are only in the private full pack, shared with named people. The install script copies them to `storage/`. The model is not activated |
+| Old data | Not needed: this machine only has test data. Accounts, APIs and reviews stay in the old database |
 
 ## 2. Start with Docker (recommended)
 
@@ -39,8 +40,12 @@ start, keeps it in the storage volume (same key after restarts) and prints it:
 docker compose logs api | grep "generated key"
 ```
 
-The UI (`http://<machine>:8100`) asks for it once. API calls send it as
-the `X-API-Key` header.
+API calls send it as the `X-API-Key` header.
+
+**Sign in to the UI** (`http://<machine>:8100`). A new database has one account,
+`superadmin` / `superadmin`. This repository is public, so change that password
+under **My account** before anyone else can reach the machine. Other accounts,
+plans and APIs are in [ACCOUNTS.md](ACCOUNTS.md).
 
 **Useful commands**
 
@@ -78,6 +83,7 @@ Only for values you want to change; anything left out uses the default.
 | `DOCSHIELD_API_KEY` | empty | the DocShield server's key, if it needs one |
 | `MYSQL_PASSWORD` | built-in default | your own database password (set it before the first start; MySQL is not reachable from outside Docker either way) |
 | `TORCH_INDEX` | CPU build | the CUDA build for a GPU |
+| `LOGIN_REQUIRED` | true | `false` to run without sign-in when `API_KEY` is empty (without Docker, on `127.0.0.1` only) |
 | `ALLOW_OPEN_ACCESS` | false | `true` to run without any key (private networks only) |
 
 After changing `.env`: `docker compose up -d` (add `--build` for `TORCH_INDEX`).

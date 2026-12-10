@@ -47,7 +47,7 @@ if [ -d model-pack/docuguard ]; then
 elif [ "$pth" -ge 8 ]; then
   echo "Models already in models/ ($pth files)."
 else
-  fail "No model files found. Download the model pack (https://drive.google.com/file/d/1JlpxzEXRL6mcCbrPBiHj2YMuqhCssXDu/view?usp=sharing), unzip it into this folder so model-pack/docuguard exists, then run this again."
+  fail "No model files found. Download the model pack (https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing), unzip it into this folder so model-pack/docuguard exists, then run this again."
 fi
 
 step "3/4 Settings (.env)"
@@ -93,8 +93,9 @@ d = h['docshield']
 print('  database %s · image check models %s · text check %s' % (h['database'], h['docuguard']['builtin_models'],
       'off' if not d['enabled'] else 'online' if d.get('working') else 'NOT answering (check the DocShield URL in Settings)'))
 " 2>/dev/null || true
+echo '  Sign in:  superadmin / superadmin on a new database. Change this password at once (My account).'
 if echo "$health" | grep -q '"auth_required":true'; then
   k="$(docker compose logs api 2>/dev/null | grep 'generated key' | tail -1 | sed -n 's/.*asks for it): \([^ ]*\).*/\1/p')"
-  if [ -n "$k" ]; then echo "  API key: $k   (the page asks for it once)"
-  else echo '  The page asks for the API key (API_KEY in .env, or: docker compose logs api | grep "generated key").'; fi
+  if [ -n "$k" ]; then echo "  API key: $k   (for API calls)"
+  else echo '  API key for API calls: API_KEY in .env, or docker compose logs api | grep "generated key"'; fi
 fi

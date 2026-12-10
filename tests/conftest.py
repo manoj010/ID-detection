@@ -11,6 +11,7 @@ os.environ.update({
     "STORAGE_DIR": str(_TMP / "storage"),
     "BUILTIN_MODELS_DIR": str(_TMP / "no-models"),
     "DOCSHIELD_BASE_URL": "http://docshield.test",
+    "LOGIN_REQUIRED": "false",  # test_users.py switches it on
 })
 
 from fastapi.testclient import TestClient  # noqa: E402
