@@ -20,10 +20,12 @@ The field tests do not have that problem, so they ship on.
 from __future__ import annotations
 
 import re
+import time
 from types import SimpleNamespace
 import unicodedata
 from collections import Counter
 
+import regex
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -185,12 +187,28 @@ def active_rules(db: Session, doc_type: str | None, kind: str, overrides: dict |
     return out
 
 
-def prompt_instructions(db: Session, doc_type: str | None) -> list[dict]:
-    """What goes to DocShield: [{name, text}] for the enabled prompt rules that apply."""
-    return [{"name": r.name, "text": r.text} for r in active_rules(db, doc_type, "prompt")]
+def prompt_instructions(db: Session, doc_type: str | None, overrides: dict | None = None) -> list[dict]:
+    """What goes to DocShield: [{name, text}] for the prompt rules that apply and are on (for this profile)."""
+    return [{"name": r.name, "text": r.text} for r in active_rules(db, doc_type, "prompt", overrides)]
 
 
 # ── Validation ───────────────────────────────────────────────────────────
+
+# Patterns are written by project owners. Python's own `re` cannot be interrupted, so a bad one such as
+# (a|a)*$ would hold a worker for ever; `regex` takes a time limit.
+MAX_PATTERN = 255
+PATTERN_SECONDS = 0.25  # what one rule may spend on one document
+
+
+def check_pattern(pattern: str) -> None:
+    """Raises ValueError with a message for the user."""
+    if len(pattern) > MAX_PATTERN:
+        raise ValueError(f"Keep the pattern under {MAX_PATTERN} characters.")
+    try:
+        regex.compile(pattern)
+    except Exception as exc:  # regex.error, but a hostile pattern can also overflow or recurse
+        raise ValueError(f"Not a valid regular expression: {exc}.") from exc
+
 
 def clean(data: dict) -> dict:
     """Validate and tidy the fields of a rule. Raises ValueError with a message for the user."""
@@ -230,10 +248,7 @@ def clean(data: dict) -> dict:
     if OPS[op][1] and not pattern:
         raise ValueError(f"'{op}' needs a value (a regular expression, or a number for min_length).")
     if op in ("matches", "not_matches"):
-        try:
-            re.compile(pattern)
-        except re.error as exc:
-            raise ValueError(f"Not a valid regular expression: {exc}.") from exc
+        check_pattern(pattern)
     if op in ("min_length", "min_age_at_issue") and not pattern.isdigit():
         raise ValueError(f"{op} needs a whole number.")
     out["pattern"] = pattern or None
@@ -276,16 +291,16 @@ def _values(fields: dict, names: list[str]) -> list[tuple[str, str]]:
     return out
 
 
-def _fails(rule: Rule, field: str, value: str) -> bool:
+def _fails(rule: Rule, field: str, value: str, seconds: float) -> bool:
     op, arg = rule.op, rule.pattern or ""
     if op == "no_digits":
         return any(ch.isdigit() for ch in value)
     if op == "no_placeholder":
         return is_placeholder(value)
     if op == "matches":
-        return re.search(arg, value) is None
+        return regex.search(arg, value, timeout=seconds) is None
     if op == "not_matches":
-        return re.search(arg, value) is not None
+        return regex.search(arg, value, timeout=seconds) is not None
     if op == "min_length":
         return len(value) < int(arg)
     return False
@@ -352,7 +367,13 @@ def check_fields(rules: list[Rule], fields: dict | None) -> list[dict]:
             if names and len(empty) == len(names):
                 issues.append(_issue(rule, f"{rule.text} ({', '.join(empty)} empty)"))
             continue
-        bad = [(f, v) for f, v in _values(fields, names) if _fails(rule, f, v)]
+        deadline = time.monotonic() + PATTERN_SECONDS
+        try:
+            bad = [(f, v) for f, v in _values(fields, names) if _fails(rule, f, v, max(0.001, deadline - time.monotonic()))]
+        except TimeoutError:  # not tested, so a person has to look, whatever the rule's severity
+            issues.append({**_issue(rule, f"{rule.name}: the pattern took too long to run, so it was not tested. Simplify it."),
+                           "severity": "warn"})
+            continue
         if bad:
             shown = "; ".join(f"{f}: {v[:60]}" for f, v in bad[:3])
             issues.append(_issue(rule, f"{rule.text} ({shown})"))

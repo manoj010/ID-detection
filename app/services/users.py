@@ -12,6 +12,7 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import User, UserSession, utcnow
 
 log = logging.getLogger("id-verify")
@@ -21,7 +22,9 @@ SESSION_DAYS = 7
 MIN_PASSWORD = 8
 DEFAULT_USERNAME = "superadmin@example.com"
 DEFAULT_PASSWORD = "password"
-MAX_FAILURES, FAILURE_WINDOW = 5, 300  # wrong passwords from one address, per 5 minutes
+MAX_FAILURES, FAILURE_WINDOW = 5, 300  # wrong passwords for one name from one address, per 5 minutes
+# any name, from one address. High, because behind a proxy or Docker many people can share an address
+MAX_ADDRESS_FAILURES = 50
 
 _failures: dict[str, list[float]] = {}
 
@@ -91,10 +94,13 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def too_many_failures(who: str) -> bool:
+def too_many_failures(who: str, limit: int = MAX_FAILURES) -> bool:
     recent = [t for t in _failures.get(who, []) if time.monotonic() - t < FAILURE_WINDOW]
-    _failures[who] = recent
-    return len(recent) >= MAX_FAILURES
+    if recent:
+        _failures[who] = recent
+    else:
+        _failures.pop(who, None)  # the names come from strangers: do not keep them for ever
+    return len(recent) >= limit
 
 
 def count_attempt(who: str) -> None:
@@ -107,6 +113,8 @@ def login(db: Session, username: str, password: str, who: str) -> tuple[User, st
         _failures.setdefault(who, []).append(time.monotonic())
         return None
     _failures.pop(who, None)
+    if password == DEFAULT_PASSWORD and get_settings().host not in ("127.0.0.1", "localhost", "::1"):
+        user.must_change_password = True  # anyone who can reach the server knows it
     token = secrets.token_urlsafe(32)
     db.execute(delete(UserSession).where(UserSession.expires_at < utcnow()))
     db.add(UserSession(token_hash=_token_hash(token), user_id=user.id, expires_at=utcnow() + timedelta(days=SESSION_DAYS)))

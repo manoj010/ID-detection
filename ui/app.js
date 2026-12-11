@@ -1,3 +1,4 @@
+import { scanShow } from './scan.js'
 // ID Verify admin UI.
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -19,7 +20,7 @@ function setTheme(theme) {
   localStorage.setItem(THEME_KEY, theme)
   applyTheme(theme)
 }
-applyTheme(localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light')
+applyTheme(localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark')
 $$('[data-theme-toggle]').forEach((el) => el.addEventListener('change', (e) => setTheme(e.target.checked ? 'dark' : 'light')))
 $('#menu-theme-toggle')?.addEventListener('click', () => {
   setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
@@ -146,49 +147,142 @@ const uiPrompt = ({ label = '', type = 'text', value = '', placeholder = '', aut
 const imgUrl = async (path) => path
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-const loaders = { check: fetchProfiles, review: loadReview, customers: loadCustomers, rules: loadRules, profiles: loadProfiles, templates: loadTemplates, training: loadTraining, models: loadModels, settings: loadSettings, account: loadAccount, users: loadUsers }
+const loaders = { check: () => fetchProfiles().then(showApplied), review: loadReview, customers: loadCustomers, rules: loadRules, profiles: loadProfiles, templates: loadTemplates, training: loadTraining, models: loadModels, settings: loadSettings, account: loadAccount, users: loadUsers, activity: () => loadActivity() }
 // The rail picks a section, the panel beside it lists that section's pages
 function showSection(key) {
-  $$('.rail-btn').forEach((x) => x.classList.toggle('active', x.dataset.section === key))
+  $$('.rail-btn').forEach((x) => x.classList.toggle('active', x.dataset.section === (key === 'project' ? 'setup' : key)))
   $$('nav [data-group]').forEach((g) => { g.hidden = g.dataset.group !== key })
   $('#panel-title').textContent = $(`nav [data-group="${key}"]`).dataset.title
 }
 $$('.rail-btn').forEach((b) => b.addEventListener('click', () => $(`nav [data-group="${b.dataset.section}"] button:not([hidden])`).click()))
 // Every page has its own address (/review, /review/<check id>, /customers/<ref>)
-const push = (path) => { if (path !== location.pathname + location.search) history.pushState(null, '', path) }
-function showPage(tab) {
-  const b = $(`nav [data-tab="${tab}"]`)
+const inProject = (path) => (PROJECT ? `/projects/${encodeURIComponent(PROJECT)}${path}` : path)
+const push = (path) => { const to = inProject(path); if (to !== location.pathname + location.search) history.pushState(null, '', to) }
+
+// ── One project's workspace: the same pages, held to that project ──
+let PROJECT = ''
+const WS_PAGES = [['dashboard', 'Overview'], ['check', 'Verify'], ['results', 'Checks'], ['review', 'Review'], ['customers', 'Customers'],
+  ['reports', 'Reports'], ['rules', 'Rules'], ['api', 'API & keys']]
+const wsTab = (page) => (page === 'rules' || page === 'api' ? 'profiles' : page)
+const wsPage = () => $('nav [data-ptab].active')?.dataset.ptab || 'dashboard'
+function mountWorkspaceNav() {
+  const group = document.createElement('div')
+  Object.assign(group.dataset, { group: 'project', title: 'Project' })
+  group.hidden = true
+  const icon = (page) => $(`nav [data-tab="${page === 'api' ? 'profiles' : page}"] svg`).outerHTML
+  group.innerHTML = '<button type="button" id="ws-back">← All projects</button><select id="ws-switch" aria-label="Project"></select>' +
+    WS_PAGES.map(([page, label]) => `<button type="button" data-ptab="${page}">${icon(page)}${label}</button>`).join('')
+  $('nav').append(group)
+  $('#ws-back').addEventListener('click', () => $('nav [data-tab="profiles"]').click())
+  $('#ws-switch').addEventListener('change', (e) => goProject(e.target.value, wsPage()))
+  $$('[data-ptab]', group).forEach((b) => b.addEventListener('click', () => goProject(PROJECT, b.dataset.ptab)))
+}
+function setProject(slug) {
+  if (slug === PROJECT) return
+  PROJECT = slug
+  $('#profile-detail').innerHTML = ''
+  document.body.dataset.role = ''
+  // nothing of the last project stays on screen
+  for (const id of ['review-list', 'review-detail', 'customer-list', 'customer-detail', 'dash-body', 'results-body', 'report-body']) $(`#${id}`).innerHTML = ''
+  resultsOffset = 0
+  $('#review-profile').value = ''
+  $('#check-profile-label').hidden = !!slug
+  if ($('#check-form').classList.contains('done') && !$('#check-result .progress-card')) $('#check-again').click()
+}
+function goProject(slug, page = 'dashboard') {
+  setProject(slug)
+  push(`/${page}`)
+  scrollTo(0, 0)
+  return openWorkspace(page)
+}
+async function openWorkspace(page) {
+  await fetchProfiles()
+  const project = PROFILES.find((p) => p.slug === PROJECT)
+  if (!project) { // gone, or not theirs
+    setProject('')
+    history.replaceState(null, '', '/profiles')
+    showPage('profiles')
+    await loadProfiles()
+    return
+  }
+  const role = project.role || 'owner'
+  document.body.dataset.role = role
+  $('[data-ptab="check"]').hidden = role === 'viewer'
+  $('[data-ptab="api"]').hidden = role !== 'owner'
+  if ($(`[data-ptab="${page}"]`).hidden) { page = 'dashboard'; history.replaceState(null, '', inProject('/dashboard')) }
+  $('nav [data-group="project"]').dataset.title = project.name
+  $('#ws-switch').innerHTML = PROFILES.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('')
+  $('#ws-switch').value = PROJECT
+  showPage(wsTab(page), page)
+  if (wsTab(page) !== 'profiles') { await loaders[page]?.(); return }
+  SELECTED_PROFILE = PROJECT
+  await loadProfiles()
+  await openProfile(PROJECT)
+}
+function showPage(tab, page = tab) {
+  // An opened document or customer shows ID details too. Its own address (Back, Forward) opens it again.
+  for (const page of Object.keys(DETAILS)) if (tab !== page) closeDetail(page)
+  // A finished check shows someone's ID: it is cleared once left. One still running carries on.
+  if (tab !== 'check' && $('#tab-check').classList.contains('active') && $('#check-form').classList.contains('done') && !$('#check-result .progress-card')) $('#check-again').click()
+  const b = PROJECT ? $(`nav [data-ptab="${page}"]`) : $(`nav [data-tab="${tab}"]`)
   showSection(b.closest('[data-group]').dataset.group)
+  for (const view of ['rules', 'api']) $('#tab-profiles').classList.toggle(`ws-${view}`, !!PROJECT && page === view)
   $$('nav button').forEach((x) => { x.classList.toggle('active', x === b); x.toggleAttribute('aria-current', x === b) })
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${tab}`))
 }
-$$('nav button').forEach((b) => b.addEventListener('click', () => {
+$$('nav button[data-tab]').forEach((b) => b.addEventListener('click', () => {
+  setProject('')
   push(`/${b.dataset.tab}`)
   showPage(b.dataset.tab)
+  scrollTo(0, 0) // every page shares one window scroll; Back and Forward keep the browser's own
   loaders[b.dataset.tab]?.()
 }))
 // Show whatever the address says: first load, Back and Forward
 async function route() {
   let [, page, ...rest] = location.pathname.split('/')
   let arg = rest.join('/')
+  if (page === 'register') page = '' // signed in already
   if (ME?.must_change_password) [page, arg] = ['account', ''] // nothing else works until then
-  const b = $(`nav [data-tab="${CSS.escape(page)}"]`)
-  if (!b || b.hidden) { // unknown, or not for this role
-    [page, arg] = ['dashboard', '']
-    history.replaceState(null, '', '/dashboard')
+  if (page === 'projects') {
+    const [slug = '', inner = 'dashboard', ...more] = rest
+    page = WS_PAGES.some(([p]) => p === inner) ? inner : 'dashboard'
+    arg = more.join('/')
+    setProject(decodeURIComponent(slug))
+    await openWorkspace(page)
+    if (!PROJECT) return
+  } else {
+    setProject('')
+    // Users work inside a project: send them to the one this address belongs to
+    if (!isAdminView() && !['profiles', 'account', 'dashboard', 'results', 'reports'].includes(page)) {
+      await fetchProfiles()
+      // with several projects, home is the overview of all of them
+      if (!page && PROFILES.length > 1) { history.replaceState(null, '', '/dashboard'); return route() }
+      let slug = new URLSearchParams(location.search).get('profile') || (PROFILES.length === 1 ? PROFILES[0].slug : '')
+      if (page === 'review' && arg) { try { slug = (await api(`/v1/checks/${arg}`)).profile } catch { arg = '' } }
+      const inner = WS_PAGES.some(([p]) => p === page) ? page : 'dashboard'
+      history.replaceState(null, '', slug ? `/projects/${encodeURIComponent(slug)}/${inner}${arg ? `/${arg}` : ''}${location.search}` : '/profiles')
+      return route()
+    }
+    const b = $(`nav [data-tab="${CSS.escape(page)}"]`)
+    if (!b || b.hidden) { // unknown, or not for this role
+      [page, arg] = ['dashboard', '']
+      history.replaceState(null, '', '/dashboard')
+    }
+    showPage(page)
+    await loaders[page]?.()
   }
-  showPage(page)
-  await loaders[page]?.()
   if (!arg) {
-    if (page === 'review') $('#review-detail').innerHTML = ''
-    if (page === 'customers') $('#customer-detail').innerHTML = ''
+    if (page in DETAILS) closeDetail(page)
     return
   }
   const detail = page === 'review' ? $('#review-detail') : $('#customer-detail')
   try {
     if (page === 'review') await openReview(arg)
     else await openCustomer(decodeURIComponent(arg), new URLSearchParams(location.search).get('profile') || '')
-  } catch (err) { detail.innerHTML = `<p class="err">${esc(err.message)}</p>` }
+  } catch (err) {
+    detail.innerHTML = `<p class="err">${esc(err.message)}</p>`
+    if (page in DETAILS) showDetail(page)
+  }
 }
 addEventListener('popstate', () => { if (!document.body.classList.contains('signed-out')) route() })
 
@@ -231,11 +325,14 @@ const STEPS = { type: 'Identifying the document', docshield: 'Reading and checki
   docuguard: 'Checking the image for editing', face: 'Checking the photo', rules: 'Applying the rules' }
 function showProgress(box, previews) {
   box.innerHTML = `<div class="card progress-card">
-    <div class="scan-stage"><div class="scan"><div class="scan-view"><img alt="" /><span class="beam"></span><span class="reader"></span><span class="reading-tag">Reading text</span><span class="face-box" hidden></span></div><i></i><i></i><i></i><i></i></div></div>
+    <div class="scan-stage"><span class="hud-tag">Live analysis</span><div class="scan"><div class="scan-view"><img alt="" /><span class="grid"></span><span class="beam"></span><span class="lines" aria-hidden="true"></span><span class="cross" hidden></span><span class="face-box" hidden></span><span class="stamp" aria-hidden="true"></span></div><i></i><i></i><i></i><i></i></div><span class="hud-readout" aria-hidden="true">INITIALISING</span></div>
     <div>
       <div class="progress-head"><h2 class="progress-title" role="status">Uploading…</h2><b class="progress-pct">0%</b></div>
       <div class="progress" aria-hidden="true"><div style="width:0"></div></div>
-      <ol class="steps"></ol><p class="muted small progress-time"></p></div></div>`
+      <ol class="steps"></ol>
+      <div class="extract" aria-hidden="true"><div class="extract-head"><span>Text extraction</span><span class="extract-count"></span></div><ul class="extract-feed"></ul></div>
+      <p class="muted small progress-time"></p></div></div>`
+  const fx = scanShow($('.progress-card', box), FIELD_LABELS)
   const started = Date.now()
   const time = () => { $('.progress-time', box).textContent = `${Math.round((Date.now() - started) / 1000)} s · a check usually takes under a minute or two` }
   time()
@@ -246,7 +343,7 @@ function showProgress(box, previews) {
   let shown = -1
   const update = (checks) => {
     const i = Math.max(0, checks.findIndex((c) => c.status === 'processing'))
-    if (i !== shown) { shown = i; $('.scan img', box).src = previews[i]; list.innerHTML = ''; for (const k in since) delete since[k] }
+    if (i !== shown) { shown = i; fx.load(previews[i]); list.innerHTML = ''; for (const k in since) delete since[k] }
     const p = checks[i]?.progress
     $('.progress-title', box).textContent = checks.length > 1 ? `Checking image ${i + 1} of ${checks.length}` : p ? 'Checking your document' : 'Waiting to start…'
     const steps = p?.steps.length ? p.steps : ['docshield', 'docuguard', 'face', 'rules']
@@ -271,7 +368,7 @@ function showProgress(box, previews) {
       $('.step-found', li).textContent = words
     })
     tick()
-    $('.scan-view', box).classList.toggle('reading', !!p && ['docshield', 'ocr'].some((s) => steps.includes(s) && state(s) === 'busy'))
+    fx.fields(p?.results?.find((r) => r.step === 'docshield')?.fields)
     const at = p?.results?.find((r) => r.step === 'face')?.box
     const mark = $('.face-box', box)
     mark.hidden = !at
@@ -287,14 +384,15 @@ function showProgress(box, previews) {
     const verdict = ['suspected_fake', 'inconclusive', 'likely_real'].find((v) => checks.some((c) => c.verdict === v))
     if (!verdict || !box.isConnected) return
     $$('.steps li', box).forEach((li) => { li.className = 'done' })
-    $('.scan-view', box).classList.remove('reading')
+    const fresh = fx.fields(checks.at(-1)?.docshield?.fields)
+    $('.stamp', box).textContent = LABELS[verdict]
     $('.progress > div', box).style.width = '100%'
     $('.progress-pct', box).textContent = '100%'
     $('.progress-title', box).textContent = LABELS[verdict]
     $('.progress-card', box).classList.add('finished', `v-${verdict}`)
-    await new Promise((r) => setTimeout(r, 900))
+    await new Promise((r) => setTimeout(r, fresh ? 2600 : 1200))
   }
-  return { update, finish, stop: () => clearInterval(timer) }
+  return { update, finish, stop: () => { clearInterval(timer); fx.stop() } }
 }
 
 // ── Health ──────────────────────────────────────────────────────────────
@@ -333,7 +431,7 @@ function renderHealth(h) {
   const ocr = !o?.enabled ? '' : pill(o.configured ? 'on' : 'warn', o.configured ? 'Text reader on' : 'Text reader not set', o.model || '')
   const g = h.docuguard
   const img = !g.enabled ? pill('off', 'Image check off')
-    : g.builtin_models > 0 ? pill('on', `Image check · ${g.builtin_models} models`, `Running on ${g.device}`)
+    : g.builtin_models > 0 ? pill('on', h.admin ? `Image check · ${g.builtin_models} models` : 'Image check on', h.admin ? `Running on ${g.device}` : '')
     : pill('bad', 'Image check: no models', 'Copy the model files, see models/README.md')
   const f = h.face
   const face = !f?.enabled ? pill('off', 'Photo check off')
@@ -451,7 +549,7 @@ async function renderCheck(c, slot = '') {
     `<div class="region" data-mark="${i}" style="left:${r.left}%;top:${r.top}%;width:${r.width}%;height:${r.height}%" title="${esc(`${r.label}: ${r.reason}`)}"><span>${i + 1}</span></div>`).join('')
   const legend = marks.length ? `<ol class="legend">${marks.map((r, i) => `<li data-mark="${i}"><span>${i + 1}</span><div><b>${esc(r.label)}</b>${r.reason ? `<small>${esc(r.reason)}</small>` : ''}</div></li>`).join('')}</ol>` : ''
   const list = (items) => (items?.length ? `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="muted">none</p>')
-  const stage = (name, s) => (s ? `<tr><td>${name}</td><td>${esc(String(s.predicted).replace(/_/g, ' '))}</td><td>${pct(s.confidence)}</td><td class="muted">${esc(s.model)}</td></tr>` : '')
+  const stage = (name, s) => (s ? `<tr><td>${name}</td><td>${esc(String(s.predicted).replace(/_/g, ' '))}</td><td>${pct(s.confidence)}</td>${isAdminView() ? `<td class="muted">${esc(s.model)}</td>` : ''}</tr>` : '')
 
   return `
   <div class="result card">
@@ -479,8 +577,8 @@ async function renderCheck(c, slot = '') {
       <div class="engine" data-part="image">
         <h3>Image forgery check ${dg ? `<span class="badge b-${dg.verdict}">${dg.verdict}${dg.binary?.confidence != null ? ' ' + Math.round(dg.binary.confidence * 100) + '%' : ''}</span>` : ''}</h3>
         ${c.docuguard_error ? `<p class="err">${esc(generic(c.docuguard_error))}</p>` : ''}
-        ${dg ? `<p class="muted">Judged as <b>${esc(dg.judged_as && typeName(dg.judged_as))}</b>${dg.fallback ? ' using a generic built-in model (no trained model for this type yet)' : ''}</p>
-        <table><tr><th>Stage</th><th>Result</th><th>Conf.</th><th>Model</th></tr>
+        ${dg ? `<p class="muted">Judged as <b>${esc(dg.judged_as && typeName(dg.judged_as))}</b>${dg.fallback && isAdminView() ? ' using a generic built-in model (no trained model for this type yet)' : ''}</p>
+        <table><tr><th>Stage</th><th>Result</th><th>Conf.</th>${isAdminView() ? '<th>Model</th>' : ''}</tr>
         ${stage('Doc type', dg.doc_type)}${stage('Real / fake', dg.binary)}${stage('Fraud type', dg.fraud_type)}</table>` : ''}
       </div>
       ${renderRules(c.rules, ds?.fields)}
@@ -594,6 +692,8 @@ function renderRules(rules, fields) {
     <div class="engine" data-part="rules">
       <h3>Rule checks</h3>
       ${issues.length ? `<ul>${issues.map((i) => `<li><span class="badge b-${SEV[i.severity]}">${i.severity}</span> ${esc(generic(i.detail))}</li>`).join('')}</ul>` : ''}
+      ${rules.fields?.applied?.length ? `<strong>Field tests applied</strong><ul class="rule-list">${rules.fields.applied.map((r) => `<li><span class="badge b-${r.ok ? 'real' : SEV[r.severity]}">${r.ok ? 'no problem' : 'failed'}</span> ${esc(r.name)}${r.own ? ' <span class="muted small">project rule</span>' : ''}</li>`).join('')}</ul>` : ''}
+      ${rules.instructions?.length ? `<strong>Instructions given to the text check</strong><ul class="rule-list">${rules.instructions.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       ${rules.fields?.dates?.length ? `<strong>B.S. and A.D. dates (checked by code)</strong>${rules.fields.dates.map((d) => `<p>
         <span class="badge b-${d.match ? 'real' : d.match === false ? 'fake' : 'pending'}">${d.match ? 'same day' : d.match === false ? 'differ' : 'unreadable'}</span>
         ${d.field === 'issue_date' ? 'Issue date' : 'Birth date'}: ${esc(d.bs)} B.S.${d.bs_as_ad ? ` = ${d.bs_as_ad} A.D.` : ' could not be converted'} · printed ${d.ad} A.D.${!d.match && d.ad_as_bs ? ` <span class="muted">(expected B.S. for ${d.ad}: ${d.ad_as_bs})</span>` : ''}</p>`).join('')}` : ''}
@@ -798,7 +898,7 @@ async function renderMatch(who) {
 $('#check-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!isAdminView() && !PROFILES.length) {
-    $('#check-result').innerHTML = '<p class="err">You need access to an API before running verification.</p>'
+    $('#check-result').innerHTML = '<p class="err">You need access to a project before running verification.</p>'
     return
   }
   const files = picked.map((p) => p.file)
@@ -821,6 +921,7 @@ $('#check-form').addEventListener('submit', async (e) => {
     if (files.length > 1) {
       $('#check-result').innerHTML = await runBatch(e.target, files, types, progress)
       collapseUpload(files)
+      if (PROJECT && fd.get('profile') !== PROJECT) $('#check-again').click()
       return
     }
     let c = await api('/v1/checks', { method: 'POST', body: fd })
@@ -833,6 +934,7 @@ $('#check-form').addEventListener('submit', async (e) => {
     $('#check-result').innerHTML = await renderCheck(c, '<div id="check-decision"></div>')
     mountDecisionBox($('#check-decision'), c)
     collapseUpload(files)
+    if (PROJECT && fd.get('profile') !== PROJECT) $('#check-again').click()
   } catch (err) {
     $('#check-result').innerHTML = `<p class="err">${esc(err.message)}</p>`
   } finally { progress.stop(); btn.disabled = false }
@@ -849,16 +951,20 @@ $('#review-refresh').addEventListener('click', loadReview)
 async function loadCustomers() {
   const q = $('#customer-q').value.trim()
   try {
-    const { items } = await api(`/v1/customers${q ? '?q=' + encodeURIComponent(q) : ''}`)
+    const { items } = await api(`/v1/customers?${new URLSearchParams({ ...(q && { q }), ...(PROJECT && { profile: PROJECT }) })}`)
     $('#customer-list').innerHTML = items.length ? items.map((c) => `
-      <li data-ref="${esc(c.external_ref)}" data-profile="${esc(c.profile || '')}">
+      <li data-ref="${esc(c.external_ref)}" data-profile="${esc(c.profile || '')}" tabindex="0">
         <div><b>${esc(c.external_ref)}</b>${PROFILES.length > 1 && c.profile ? ` <span class="badge b-pending">${esc(c.profile)}</span>` : ''}</div>
         <div class="muted">${c.documents} document${c.documents === 1 ? '' : 's'}${c.flagged ? ` · <span class="err">${c.flagged} flagged</span>` : ''} · ${when(c.last_at)}</div>
       </li>`).join('') : '<li class="muted">No customers yet. Send checks with an external ref.</li>'
-    $$('#customer-list li[data-ref]').forEach((li) => li.addEventListener('click', () => {
-      push(`/customers/${encodeURIComponent(li.dataset.ref)}${li.dataset.profile ? `?profile=${encodeURIComponent(li.dataset.profile)}` : ''}`)
-      openCustomer(li.dataset.ref, li.dataset.profile)
-    }))
+    $$('#customer-list li[data-ref]').forEach((li) => {
+      const open = () => {
+        push(`/customers/${encodeURIComponent(li.dataset.ref)}${li.dataset.profile ? `?profile=${encodeURIComponent(li.dataset.profile)}` : ''}`)
+        openCustomer(li.dataset.ref, li.dataset.profile)
+      }
+      li.addEventListener('click', open)
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } })
+    })
   } catch (err) { $('#customer-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
 }
 
@@ -885,6 +991,7 @@ async function openCustomer(ref, profile = '') {
       <p class="muted">80% or more: same person. 60% is enough for photos 10+ years apart. Under 35%: clearly different.</p>
       ${docs.map((d) => (d.identity_issues.length ? `<p><b>${esc(d.doc_type || '')}</b></p>${issueList(d.identity_issues)}` : '')).join('')}
     </div>`
+  showDetail('customers')
 }
 $('#customer-refresh').addEventListener('click', loadCustomers)
 
@@ -909,18 +1016,42 @@ async function loadReview() {
   } catch (err) { $('#review-list').innerHTML = `<li class="err">${esc(err.message)}</li>` }
 }
 
+// Review and Customers: the details open in a window over the list. Closing it takes the ID off the
+// screen and the item out of the address.
+const DETAILS = { review: 'review', customers: 'customer' } // page -> id prefix
+function closeDetail(page) {
+  const name = DETAILS[page]
+  if ($(`#${name}-dialog`).open) $(`#${name}-dialog`).close()
+  $(`#${name}-detail`).innerHTML = ''
+  $$(`#${name}-list li`).forEach((li) => li.classList.remove('sel'))
+}
+function showDetail(page) {
+  const dialog = $(`#${DETAILS[page]}-dialog`)
+  if (!dialog.open) { dialog.showModal(); dialog.scrollTop = 0 }
+}
+for (const [page, name] of Object.entries(DETAILS)) {
+  const dialog = $(`#${name}-dialog`)
+  $('.detail-close', dialog).addEventListener('click', () => dialog.close())
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close() }) // the dark area around it
+  dialog.addEventListener('close', () => {
+    closeDetail(page)
+    if (new RegExp(`/${page}/[^/]+$`).test(location.pathname)) history.replaceState(null, '', inProject(`/${page}`))
+  })
+}
+
 async function openReview(id) {
   $$('#review-list li').forEach((li) => li.classList.toggle('sel', li.dataset.id === id))
   const c = await api(`/v1/checks/${id}`)
   $('#review-detail').innerHTML = await renderCheck(c, '<div id="review-decision"></div>')
+  showDetail('review')
   mountDecisionBox($('#review-decision'), c, {
     onSaved: async () => {
       await loadReview()
       $(`#review-list li[data-id="${id}"]`)?.classList.add('sel')
     },
     onDeleted: async () => {
-      history.replaceState(null, '', '/review')
-      $('#review-detail').innerHTML = '<p class="muted">Check deleted. Pick another check on the left.</p>'
+      history.replaceState(null, '', inProject('/review'))
+      closeDetail('review')
       await loadReview()
     },
   })
@@ -1032,7 +1163,7 @@ function syncRuleForm() {
 }
 
 let FOR_PROFILE = null // set while the popup adds a rule from a template
-let FOR_PROFILE_SUBMIT = null // set while adding a rule directly to an API
+let FOR_PROFILE_SUBMIT = null // set while adding a rule directly to a project
 function resetRuleForm() {
   EDITING = null
   FOR_PROFILE = null
@@ -1151,7 +1282,7 @@ form().addEventListener('submit', async (e) => {
   try {
     if (EDITING) await api(`/v1/rules/${EDITING.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     else if (FOR_PROFILE_SUBMIT) {
-      await FOR_PROFILE_SUBMIT({ ...body, created_by: $('#reviewer-name').value || null })
+      await FOR_PROFILE_SUBMIT({ ...body, kind: f.kind.value, created_by: $('#reviewer-name').value || null })
     } else {
       const made = await postJson('/v1/rules', { ...body, kind: f.kind.value, enabled: !FOR_PROFILE, created_by: $('#reviewer-name').value || null })
       if (FOR_PROFILE) await FOR_PROFILE(made)
@@ -1186,6 +1317,8 @@ const GROUPS = {
   'Text reader (second reader / OCR)': { blurb: 'A second vision model (for example a Qwen VL) that only reads the text. Compared with the text check field by field.', test: '/v1/settings/test-ocr', toggle: 'ocr_enabled' },
   'Image forgery check': { blurb: 'Image models that look for editing and tampering. Runs on this server.', toggle: 'docuguard_enabled' },
   'Photo check (faces)': { blurb: 'Finds the holder\'s photo and compares photos across a customer\'s documents.', toggle: 'face_enabled' },
+  'Limits and old data': { blurb: 'How fast one account may send checks, and how long they are kept.' },
+  Email: { blurb: 'Confirms new addresses and resets forgotten passwords. Save, then send yourself a test.', test: '/v1/settings/test-email' },
   Other: { blurb: 'Uploads, duplicate detection and when a trained model goes live.' },
 }
 
@@ -1312,23 +1445,45 @@ $('#settings-form').addEventListener('submit', async (e) => {
 
 // ── Profiles ────────────────────────────────────────────────────────────
 
+// Above the result: what this project will hold the document to
+async function showApplied() {
+  const box = $('#check-rules')
+  const slug = $('#check-profile').value
+  if (!slug) { box.innerHTML = ''; return }
+  try {
+    const d = await api(`/v1/profiles/${encodeURIComponent(slug)}`)
+    if ($('#check-profile').value !== slug) return
+    const on = d.rules.filter((r) => r.enabled)
+    const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+    const list = (kind, title) => {
+      const rows = on.filter((r) => r.kind === kind)
+      return rows.length ? `<h3>${title}</h3><ul>${rows.map((r) => `<li>${esc(r.name)} ${r.doc_type ? tag(r.doc_type) : ''}${r.own_to_api ? ' <span class="badge b-reviewed">Project rule</span>' : ''}</li>`).join('')}</ul>` : ''
+    }
+    box.innerHTML = `<details class="card applied"><summary><b>${count(on.filter((r) => r.kind === 'field').length, 'field test')}</b> and
+      <b>${count(on.filter((r) => r.kind === 'prompt').length, 'instruction')}</b> apply here</summary>
+      ${list('field', 'Field tests')}${list('prompt', 'Instructions to the text check')}</details>`
+  } catch { box.innerHTML = '' } // the check itself still works
+}
+$('#check-profile').addEventListener('change', showApplied)
+
 async function fetchProfiles() {
   try { PROFILES = (await api('/v1/profiles')).items } catch { PROFILES = [] }
   const multi = PROFILES.length > 1
   const opts = PROFILES.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('')
   const prevCheck = $('#check-profile').value
   const blocked = !isAdminView() && !PROFILES.length
-  $('#check-profile').innerHTML = PROFILES.length ? opts : '<option value="">No API assigned</option>'
+  $('#check-profile').innerHTML = PROFILES.length ? opts : '<option value="">No project assigned</option>'
   if (PROFILES.some((p) => p.slug === prevCheck)) $('#check-profile').value = prevCheck
-  $('#check-profile-label').hidden = false
   $('#check-no-api').hidden = !blocked
   $('#dropzone').classList.toggle('disabled', blocked)
   $('#check-files').disabled = blocked
   $('#check-profile').disabled = blocked
   $('#check-form input[name="external_ref"]').disabled = blocked
   $('#check-form button[type="submit"]').disabled = blocked
-  $('#review-profile').innerHTML = `<option value="">All APIs</option>${opts}`
-  $('#review-profile-label').hidden = !multi
+  $('#review-profile').innerHTML = `<option value="">All projects</option>${opts}`
+  $('#review-profile-label').hidden = !!PROJECT || !multi
+  $('#check-profile-label').hidden = !!PROJECT
+  if (PROJECT) { $('#check-profile').value = PROJECT; $('#review-profile').value = PROJECT }
   return PROFILES
 }
 
@@ -1336,20 +1491,20 @@ let SELECTED_PROFILE = null
 let ASSIGNABLE_USERS = []
 const isAdminView = () => !ME || ME.role === 'superadmin'
 const profileEmptyText = () => (isAdminView()
-  ? 'Click an API above to inspect settings, assign access, or manage keys.'
-  : (PROFILES.length ? 'Pick an API on the left.' : 'No APIs assigned to you yet. Ask the superadmin for access.'))
+  ? 'Click a project above to inspect settings, assign access, or manage keys.'
+  : (PROFILES.length ? 'Pick a project on the left.' : 'No projects assigned to you yet. Ask the superadmin for access.'))
 
 function syncProfilesMode() {
   const admin = isAdminView()
-  $('#nav-profiles-label').textContent = admin ? 'All APIs' : 'APIs'
-  $('#profiles-title').textContent = admin ? 'All APIs' : 'APIs'
+  $('#nav-profiles-label').textContent = admin ? 'All projects' : 'My projects'
+  $('#profiles-title').textContent = admin ? 'All projects' : 'My projects'
   $('#profiles-subtitle').textContent = admin
-    ? 'Every API across the platform. Only superadmin can create, edit, or assign access to APIs.'
-    : 'APIs assigned to you by the superadmin. You can use them, manage keys, and add custom rules.'
+    ? 'Every project across the platform. Only superadmin can create, edit, or assign access to projects.'
+    : 'Projects assigned to you by the superadmin. You can use them, manage keys, and add custom rules.'
   $('#profile-new').hidden = true
   $('#profiles-admin').hidden = !admin
   $('#profile-list').hidden = admin
-  $('#profiles-split').classList.toggle('split', !admin)
+  $('#profiles-split').classList.remove('split') // the editor takes the full width, under the list
 }
 
 async function fetchAssignableUsers() {
@@ -1361,13 +1516,16 @@ async function fetchAssignableUsers() {
   return ASSIGNABLE_USERS
 }
 
-function userAccessChecks(container, selected = []) {
+function userAccessChecks(container, selected = [], roles = {}) {
   const chosen = new Set(selected)
   container.innerHTML = ASSIGNABLE_USERS.length
     ? ASSIGNABLE_USERS.map((u) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:0">
-        <input type="checkbox" value="${esc(u.username)}" ${chosen.has(u.username) ? 'checked' : ''} /> ${esc(u.username)}</label>`).join('')
+        <input type="checkbox" value="${esc(u.username)}" ${chosen.has(u.username) ? 'checked' : ''} /> ${esc(u.username)}
+        <select class="role" data-user="${esc(u.username)}" aria-label="Role of ${esc(u.username)}">${['owner', 'reviewer', 'viewer'].map((r) => `<option ${(roles[u.username] || 'owner') === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>`).join('')
     : '<span class="muted small">No regular users yet. Add one under System → Users.</span>'
 }
+
+const rolesIn = (container) => Object.fromEntries($$('select.role', container).filter((s) => $('input', s.closest('label')).checked).map((s) => [s.dataset.user, s.value]))
 
 async function loadTemplates() {
   SELECTED_PROFILE = null
@@ -1405,7 +1563,7 @@ function renderProfilesTable() {
     if (!q) return true
     return `${p.name} ${p.slug} ${users.join(' ') || 'platform'}`.toLowerCase().includes(q)
   })
-  $('#profiles-table').innerHTML = `<table class="data-table"><thead><tr><th>API</th><th>Access</th><th>Keys</th><th>Checks this month</th><th>Last used</th><th>Overrides</th></tr></thead><tbody>${items.map((p) => {
+  $('#profiles-table').innerHTML = `<table class="data-table"><thead><tr><th>Project</th><th>Access</th><th>Keys</th><th>Checks this month</th><th>Last used</th><th>Overrides</th></tr></thead><tbody>${items.map((p) => {
     const users = accessOf(p)
     const accessHtml = users.length ? users.map((u) => `<span class="badge b-pending">${esc(u)}</span>`).join(' ') : '<span class="muted">Platform</span>'
     return `<tr data-slug="${esc(p.slug)}" class="${p.slug === SELECTED_PROFILE ? 'sel' : ''}">
@@ -1416,12 +1574,13 @@ function renderProfilesTable() {
       <td class="muted">${p.last_used_at ? when(p.last_used_at) : 'never'}</td>
       <td class="muted">${p.changed.length ? esc(p.changed.join(', ')) : 'defaults'}</td>
     </tr>`
-  }).join('') || '<tr><td colspan="6" class="muted">No API matches.</td></tr>'}</tbody></table>`
+  }).join('') || '<tr><td colspan="6" class="muted">No project matches.</td></tr>'}</tbody></table>`
   $$('#profiles-table tbody tr[data-slug]').forEach((tr) => tr.addEventListener('click', () => openProfile(tr.dataset.slug)))
 }
 
 async function loadProfiles() {
   syncProfilesMode()
+  $('#profile-detail').hidden = !isAdminView() && !PROJECT
   $('#template-detail').innerHTML = '<p class="muted">Pick a template on the left.</p>'
   await fetchProfiles()
   if (!SELECTED_PROFILE || !PROFILES.some((p) => p.slug === SELECTED_PROFILE)) {
@@ -1446,17 +1605,17 @@ async function loadProfiles() {
     renderProfilesTable()
   } else {
     $('#profile-list').innerHTML = PROFILES.map((p) => `
-      <li data-slug="${esc(p.slug)}" class="${p.slug === SELECTED_PROFILE ? 'sel' : ''}"><div><b>${esc(p.name)}</b> <span class="muted">${esc(p.slug)}</span>${p.is_default ? ' <span class="badge b-real">defaults</span>' : ''}</div>
-        <div class="muted">${p.keys} key${p.keys === 1 ? '' : 's'} · ${p.checks} check${p.checks === 1 ? '' : 's'}${p.changed.length ? ' · changes: ' + esc(p.changed.join(', ')) : ''}</div></li>`).join('') || '<li class="muted">No APIs assigned yet.</li>'
-    $$('#profile-list li[data-slug]').forEach((li) => li.addEventListener('click', () => openProfile(li.dataset.slug)))
+      <li data-slug="${esc(p.slug)}"><b>${esc(p.name)}</b><button type="button">Open workspace</button></li>`).join('') || '<li class="muted">No projects assigned yet.</li>'
+    $$('#profile-list li[data-slug]').forEach((li) => li.addEventListener('click', () => goProject(li.dataset.slug)))
   }
 }
 
 async function createProfileFromForm(formEl, msgEl, onDone, usersContainer = null) {
   const f = new FormData(formEl)
   const accessUsers = usersContainer ? $$('input:checked', usersContainer).map((i) => i.value) : null
+  const accessRoles = usersContainer ? rolesIn(usersContainer) : null
   try {
-    const made = await postJson('/v1/profiles', { name: f.get('name'), slug: f.get('slug') || null, preset: f.get('preset') || null, ...(accessUsers ? { access_users: accessUsers } : {}) })
+    const made = await postJson('/v1/profiles', { name: f.get('name'), slug: f.get('slug') || null, preset: f.get('preset') || null, ...(accessUsers ? { access_users: accessUsers, access_roles: accessRoles } : {}) })
     formEl.reset()
     msgEl.textContent = ''
     onDone?.()
@@ -1503,32 +1662,42 @@ function faceRow(name, f, editable = true) {
     <div class="set-input"><select class="p-mode" ${editable ? '' : 'disabled'}><option value="default">Use the default</option><option value="own" ${f.overridden ? 'selected' : ''}>Own value</option></select></div>
     <div class="set-input">${years ? input : suffixed(input)}</div></div>`
 }
+// What a field test does, in words; its fields and document type follow
+const OP_WORDS = { required: 'Must be filled in', no_digits: 'No digits allowed', no_placeholder: 'No placeholder values', matches: 'Must match a pattern',
+  not_matches: 'Must not match a pattern', min_length: 'Minimum length', bs_ad_match: 'B.S. and A.D. dates agree', min_age_at_issue: 'Minimum age at issue' }
+const SEVERITY_WORDS = { fail: 'Fails the check', warn: 'Needs a person', note: 'Note only' }
 function ruleRow(r, editable = true, canDeleteOwn = false) {
   const state = r.overridden && r.enabled !== r.default_enabled ? (r.enabled ? 'on' : 'off') : 'default'
-  const hasValue = r.default_pattern != null || r.op === 'min_age_at_issue'
-  const valueLabel = r.op === 'min_age_at_issue' ? 'min. age' : 'value'
-  const ownBadge = r.own_to_api ? ' <span class="badge b-reviewed">API rule</span>' : ''
-  const delBtn = r.own_to_api && canDeleteOwn
-    ? ` <button type="button" class="ghost-danger" data-p-rule-del="${esc(r.id)}">Remove</button>` : ''
-  if (!editable) {
-    return `<div class="set-row">
-      <div class="set-label"><label>${esc(r.name)}${ownBadge}</label><div class="muted small">${esc(r.op || '')}${r.pattern ? ` <code>${esc(r.pattern)}</code>` : ''}${r.doc_type ? ' · ' + esc(r.doc_type) : ''}</div></div>
-      <div class="set-input"><span class="badge ${r.enabled ? 'b-real' : 'b-pending'}">${r.enabled ? 'On' : 'Off'}</span> <span class="muted small">${esc(r.severity)}</span></div>
-      <div class="set-input">${delBtn}</div></div>`
-  }
-  return `<div class="set-row" data-rule="${esc(r.key)}" data-default-pattern="${esc(r.default_pattern ?? '')}" data-default-severity="${esc(r.default_severity)}">
-    <div class="set-label"><label>${esc(r.name)}${ownBadge}</label><div class="muted small">${esc(r.op || '')}${r.doc_type ? ' · ' + esc(r.doc_type) : ''} · default ${r.default_enabled ? 'on' : 'off'}, ${esc(r.default_severity)}</div></div>
-    <div class="set-input"><select class="p-enabled"><option value="default" ${state === 'default' ? 'selected' : ''}>Use the default</option>
-      <option value="on" ${state === 'on' ? 'selected' : ''}>On</option><option value="off" ${state === 'off' ? 'selected' : ''}>Off</option></select></div>
-    <div class="set-input">${hasValue ? `<label class="small">${valueLabel} <input class="p-pattern" value="${esc(r.pattern ?? '')}" style="width:70px" /></label> ` : ''}
-      <select class="p-severity"><option value="">default severity</option>${['fail', 'warn', 'note'].map((s) => `<option value="${s}" ${r.overridden && r.severity === s && r.severity !== r.default_severity ? 'selected' : ''}>${s}</option>`).join('')}</select>${delBtn}</div></div>`
+  const prompt = r.kind === 'prompt'
+  const ownBadge = r.own_to_api ? ' <span class="badge b-reviewed">Project rule</span>' : ''
+  const delBtn = r.own_to_api && canDeleteOwn ? `<button type="button" class="ghost-danger" data-p-rule-del="${esc(r.id)}">Remove</button>` : ''
+  const about = prompt ? esc(r.text) : `${esc(OP_WORDS[r.op] || r.op || '')}${!editable && r.pattern ? ` <code>${esc(r.pattern)}</code>` : ''}`
+  const hasValue = !prompt && (r.default_pattern != null || r.op === 'min_age_at_issue')
+  const severity = prompt ? '' : editable
+    ? `<select class="p-severity" aria-label="If it fails"><option value="">${SEVERITY_WORDS[r.default_severity] || r.default_severity} (default)</option>${Object.entries(SEVERITY_WORDS).filter(([v]) => v !== r.default_severity)
+      .map(([v, words]) => `<option value="${v}" ${r.overridden && r.severity === v ? 'selected' : ''}>${words}</option>`).join('')}</select>`
+    : `<span class="muted small">${SEVERITY_WORDS[r.severity] || esc(r.severity)}</span>`
+  const onOff = editable
+    ? `<select class="p-enabled" aria-label="Rule"><option value="default" ${state === 'default' ? 'selected' : ''}>Default (${r.default_enabled ? 'on' : 'off'})</option>
+        <option value="on" ${state === 'on' ? 'selected' : ''}>On</option><option value="off" ${state === 'off' ? 'selected' : ''}>Off</option></select>`
+    : `<span class="badge ${r.enabled ? 'b-real' : 'b-pending'}">${r.enabled ? 'On' : 'Off'}</span>`
+  const value = hasValue && editable
+    ? `<input class="p-pattern" aria-label="${r.op === 'min_age_at_issue' ? 'Minimum age' : 'Value'}" title="${r.op === 'min_age_at_issue' ? 'Minimum age' : 'Value'}" value="${esc(r.pattern ?? '')}" />` : ''
+  return `<div class="rule-row" ${editable ? `data-rule="${esc(r.key)}" data-default-pattern="${esc(r.default_pattern ?? '')}" data-default-severity="${esc(r.default_severity)}"` : ''}>
+    <div class="rule-about"><b>${esc(r.name)}</b>${r.doc_type ? ' ' + tag(r.doc_type) : ''}${ownBadge}<div class="muted small">${about}</div></div>
+    <div class="rule-controls">${value}${severity}${onOff}${delBtn}</div></div>`
 }
+// Field tests first (code runs them, so they are reliable), then what the text check is told
+const ruleGroups = (rules, editable, canDelete) => [['field', 'Field tests'], ['prompt', 'Instructions to the text check']].map(([kind, title]) => {
+  const rows = rules.filter((r) => r.kind === kind)
+  return rows.length ? `<h3 class="rule-group">${title}</h3>${rows.map((r) => ruleRow(r, editable, canDelete)).join('')}` : ''
+}).join('')
 
 // The same editor shows an API and a template: a template has the settings, but no keys or secret
 async function openProfile(slug, tpl = false) {
   const admin = isAdminView()
   const base = tpl ? '/v1/templates' : '/v1/profiles'
-  const thing = tpl ? 'template' : 'API'
+  const thing = tpl ? 'template' : 'project'
   const detail = $(tpl ? '#template-detail' : '#profile-detail')
   const reload = tpl ? loadTemplates : loadProfiles
   if (!tpl) SELECTED_PROFILE = slug
@@ -1545,41 +1714,44 @@ async function openProfile(slug, tpl = false) {
         <button type="button" class="secondary p-key-edit" data-id="${k.id}" data-label="${esc(k.label || '')}">${k.label ? 'Edit label' : 'Add label'}</button>
         <button type="button" class="danger p-revoke" data-id="${k.id}">Revoke</button>
       </td></tr>`).join('')
-    : '<tr><td colspan="5" class="muted">No keys yet. Create one to call this API.</td></tr>')
+    : '<tr><td colspan="5" class="muted">No keys yet. Create one to call this project.</td></tr>')
   const keyRows = renderKeyRows(keys)
   const canEdit = admin && (tpl || !d.is_default)
-  const own = d.is_default ? '<p class="muted">These are the platform defaults. Change them in the <b>Rules</b> and <b>Settings</b> tabs; every API follows them unless it overrides.</p>' : `
-    <div class="card set-card"><div class="set-head"><div><h2>Confidence bars</h2><p class="muted">An engine that is less sure than the bar sends the check to review.${admin ? '' : ' Managed by the superadmin.'}</p></div></div>
-      ${Object.entries(d.confidence).map(([m, c]) => confRow(m, c, admin)).join('')}</div>
-    <div class="card set-card"><div class="set-head"><div><h2>Face matching</h2><p class="muted">How alike two photos must be, as a match %. 80% is the usual same-person line.${admin ? '' : ' Managed by the superadmin.'}</p></div></div>
-      ${Object.entries(d.face).map(([n, f]) => faceRow(n, f, admin)).join('')}</div>
-    <div class="card set-card"><div class="set-head"><div><h2>Rules</h2><p class="muted">${admin ? `Switch a field test on or off for this ${thing}, or change its value (for example the minimum age).` : 'Add custom rules for this API. Existing platform rules are managed by the superadmin.'}</p></div>
+  const mayEdit = canEdit || (!admin && !d.is_default && PROFILES.find((p) => p.slug === slug)?.role === 'owner')
+  const readOnly = mayEdit ? '' : ' Only an owner can change these.'
+  const own = d.is_default ? '<p class="muted">These are the platform defaults. Change them in the <b>Rules</b> and <b>Settings</b> tabs; every project follows them unless it overrides.</p>' : `
+    <div class="card set-card"><div class="set-head"><div><h2>Confidence bars</h2><p class="muted">An engine that is less sure than the bar sends the check to review.${readOnly}</p></div></div>
+      ${Object.entries(d.confidence).map(([m, c]) => confRow(m, c, mayEdit)).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Face matching</h2><p class="muted">How alike two photos must be, as a match %. 80% is the usual same-person line.${readOnly}</p></div></div>
+      ${Object.entries(d.face).map(([n, f]) => faceRow(n, f, mayEdit)).join('')}</div>
+    <div class="card set-card"><div class="set-head"><div><h2>Rules</h2><p class="muted">Switch a rule on or off for this ${thing}, or change its value (for example the minimum age).${readOnly}</p></div>
       <button type="button" id="p-rule-new">+ Add a rule</button></div>
-      ${d.rules.map((r) => ruleRow(r, admin, !tpl)).join('')}
+      ${ruleGroups(d.rules, mayEdit, !tpl)}
       <p class="muted small">A rule added here applies to this ${thing} only.</p></div>
-    <div class="card set-card"><div class="set-head"><div><h2>Documents and extras</h2>${admin ? '' : '<p class="muted">Managed by the superadmin.</p>'}</div></div>
+    <div class="card set-card"><div class="set-head"><div><h2>Documents and extras</h2>${mayEdit ? '' : '<p class="muted">Only an owner can change these.</p>'}</div></div>
       <div class="set-row"><div class="set-label"><label>Accepted document types</label><div class="muted small">None ticked = every type.</div></div>
-        <div class="set-input" id="p-doctypes" style="grid-column: span 2">${d.doc_types.all.map((t) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" value="${t}" ${d.doc_types.allowed.includes(t) ? 'checked' : ''} ${admin ? '' : 'disabled'} /> ${tag(t)}</label>`).join('')}</div></div>
+        <div class="set-input" id="p-doctypes" style="grid-column: span 2">${d.doc_types.all.map((t) => `<label class="check" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" value="${t}" ${d.doc_types.allowed.includes(t) ? 'checked' : ''} ${mayEdit ? '' : 'disabled'} /> ${tag(t)}</label>`).join('')}</div></div>
       <div class="set-row"><div class="set-label"><label>Text reader (second reader)</label><div class="muted small">Default: ${d.ocr_enabled.default ? 'on' : 'off'}</div></div>
-        <div class="set-input"><select id="p-ocr" ${admin ? '' : 'disabled'}><option value="default">Use the default</option><option value="on" ${d.ocr_enabled.overridden && d.ocr_enabled.value ? 'selected' : ''}>On</option><option value="off" ${d.ocr_enabled.overridden && !d.ocr_enabled.value ? 'selected' : ''}>Off</option></select></div><div></div></div>
-      ${tpl || !admin ? '' : `<div class="set-row"><div class="set-label"><label>Callback secret</label><div class="muted small">Signs this API's callbacks. ${d.callback_secret_set ? 'One is set.' : 'None: the main secret is used.'} It is never shown.</div></div>
+        <div class="set-input"><select id="p-ocr" ${mayEdit ? '' : 'disabled'}><option value="default">Use the default</option><option value="on" ${d.ocr_enabled.overridden && d.ocr_enabled.value ? 'selected' : ''}>On</option><option value="off" ${d.ocr_enabled.overridden && !d.ocr_enabled.value ? 'selected' : ''}>Off</option></select></div><div></div></div>
+      ${tpl || !mayEdit ? '' : `<div class="set-row"><div class="set-label"><label>Callback secret</label><div class="muted small">Signs this project's callbacks. ${d.callback_secret_set ? 'One is set.' : 'None: the main secret is used.'} It is never shown.</div></div>
         <div class="set-input"><input type="password" id="p-secret" autocomplete="new-password" placeholder="${d.callback_secret_set ? 'unchanged' : 'optional'}" /></div>
         <div class="set-input">${d.callback_secret_set ? '<label class="check"><input type="checkbox" id="p-secret-clear" /> Remove it</label>' : ''}</div></div>`}</div>
-    ${canEdit ? `<div class="row-form"><button type="button" id="p-save">Save changes</button><span id="p-msg" class="muted"></span>
-      <button type="button" class="danger" id="p-delete">Delete ${thing}</button></div>` : ''}`
+    ${mayEdit ? `<div class="row-form"><button type="button" id="p-save">Save changes</button><span id="p-msg" class="muted"></span>
+      ${canEdit ? `<button type="button" class="danger" id="p-delete">Delete ${thing}</button>` : ''}</div>` : ''}`
   const accessRow = !tpl && admin && !d.is_default
-    ? `<div class="set-row"><div class="set-label"><label>Users with access</label><div class="muted small">Assigned users can use this API and add rules for it.</div></div>
+    ? `<div class="set-row"><div class="set-label"><label>Users with access</label><div class="muted small">An owner manages keys and rules. A reviewer verifies and decides. A viewer only looks.</div></div>
          <div class="set-input" id="p-access-users" style="grid-column: span 2;display:flex;flex-wrap:wrap;gap:10px 16px"></div></div>` : ''
   detail.innerHTML = `
-    <div class="card set-card"><div class="set-head"><div><h2>${esc(d.name)} <span class="muted">${esc(d.slug)}</span></h2></div></div>
+    <div class="card set-card"><div class="set-head"><div><h2>${esc(d.name)} <span class="muted">${esc(d.slug)}</span></h2></div>${tpl || PROJECT ? '' : '<button type="button" id="p-open">Open workspace</button>'}</div>
       ${d.is_default ? '' : `<div class="set-row"><div class="set-label"><label>Name</label></div><div class="set-input">${admin ? `<input id="p-name" value="${esc(d.name)}" />` : `<span>${esc(d.name)}</span>`}</div><div></div></div>`}
       ${accessRow}
       ${tpl ? '' : `<h3>API keys</h3>
-      <p class="muted small">Send a key as the <code>X-API-Key</code> header: the key decides the API, and it can only see that API's checks and customers.</p>
+      <p class="muted small">Send a key as the <code>X-API-Key</code> header: the key decides the project, and it can only see that project's checks and customers.</p>
       <table id="p-keys-table"><thead><tr><th>Key</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>${keyRows}</tbody></table>
       <div class="row-form" style="margin-top:8px"><label>New key label <input id="p-key-label" placeholder="e.g. production" /></label><button type="button" id="p-key-new">Create key</button></div>
-      <div id="p-key-shown"></div>`}</div>${own}`
-  if (!tpl && admin && !d.is_default) userAccessChecks($('#p-access-users'), d.access_users || [])
+      <div id="p-key-shown"></div>`}</div><div class="p-own">${PROJECT ? '<div class="page-head"><div><h1>Rules</h1><p>Verify applies these in this project.</p></div></div>' : ''}${own}</div>`
+  $('#p-open')?.addEventListener('click', () => goProject(slug))
+  if (!tpl && admin && !d.is_default) userAccessChecks($('#p-access-users'), d.access_users || [], d.access_roles)
 
   const bindKeyButtons = () => {
     $$('.p-key-edit').forEach((b) => b.addEventListener('click', async () => {
@@ -1627,7 +1799,7 @@ async function openProfile(slug, tpl = false) {
   if (!tpl) mountApiTools(detail, slug)
   if (d.is_default) return
   $$('[data-p-rule-del]').forEach((b) => b.addEventListener('click', async () => {
-    if (!await uiConfirm('Remove this API rule?', { title: 'Remove rule', okText: 'Remove', danger: true })) return
+    if (!await uiConfirm('Remove this project rule?', { title: 'Remove rule', okText: 'Remove', danger: true })) return
     await api(`/v1/profiles/${encodeURIComponent(slug)}/rules/${b.dataset.pRuleDel}`, { method: 'DELETE' })
     await reload()
     openProfile(slug, tpl)
@@ -1650,12 +1822,12 @@ async function openProfile(slug, tpl = false) {
       }
     }
     form().kind.value = 'field'
-    form().kind.disabled = true
+    form().kind.disabled = tpl
     $('#rule-form-title').textContent = `Add a rule for ${d.name}`
     syncRuleForm()
     dialog().showModal()
   })
-  if (!canEdit) return
+  if (!mayEdit) return
   $$('[data-conf] .p-mode, [data-face] .p-mode').forEach((s) => s.addEventListener('change', () => {
     $('.p-val', s.closest('.set-row')).disabled = s.value !== 'own'
   }))
@@ -1683,7 +1855,7 @@ async function openProfile(slug, tpl = false) {
       if (en !== 'default') c.enabled = en === 'on'
       const pat = $('.p-pattern', row)
       if (pat && pat.value.trim() !== row.dataset.defaultPattern) c.pattern = pat.value.trim()
-      const sev = $('.p-severity', row).value
+      const sev = $('.p-severity', row)?.value
       if (sev && sev !== row.dataset.defaultSeverity) c.severity = sev
       if (Object.keys(c).length) rules[row.dataset.rule] = c
     })
@@ -1697,8 +1869,8 @@ async function openProfile(slug, tpl = false) {
     return ov
   }
   const save = async (ov) => {
-    const payload = { name: $('#p-name').value, overrides: ov }
-    if (!tpl && $('#p-access-users')) payload.access_users = $$('#p-access-users input:checked').map((i) => i.value)
+    const payload = { overrides: ov, ...(admin && { name: $('#p-name').value }) }
+    if (!tpl && $('#p-access-users')) Object.assign(payload, { access_users: $$('#p-access-users input:checked').map((i) => i.value), access_roles: rolesIn($('#p-access-users')) })
     await putJson(`${base}/${slug}`, payload)
     await reload()
     openProfile(slug, tpl)
@@ -1708,9 +1880,12 @@ async function openProfile(slug, tpl = false) {
     try { await save(collect()); msg.className = 'ok'; msg.textContent = 'Saved' }
     catch (err) { msg.className = 'err'; msg.textContent = err.message }
   })
-  $('#p-delete').addEventListener('click', async () => {
-    if (!await uiConfirm(`Delete the ${thing} "${d.name}"${tpl ? '? APIs made from it stay as they are.' : ' and its keys?'}`, { title: `Delete ${thing}`, okText: `Delete ${thing}`, danger: true })) return
-    try { await api(`${base}/${slug}`, { method: 'DELETE' }); if (!tpl) SELECTED_PROFILE = null; await reload(); detail.innerHTML = '<p class="muted">Deleted.</p>' }
+  $('#p-delete')?.addEventListener('click', async () => {
+    if (!await uiConfirm(`Delete the ${thing} "${d.name}"${tpl ? '? Projects made from it stay as they are.' : ' and its keys?'}`, { title: `Delete ${thing}`, okText: `Delete ${thing}`, danger: true })) return
+    // checks and their images go too, so the name has to be typed
+    const checks = tpl ? 0 : PROFILES.find((p) => p.slug === slug)?.checks || 0
+    if (checks && await uiPrompt({ title: 'Delete the checks too?', label: `${checks} check(s) of this project and their images will be deleted for good. Type ${d.name} to confirm.`, okText: 'Delete everything' }) !== d.name) return
+    try { await api(`${base}/${slug}${checks ? '?with_checks=true' : ''}`, { method: 'DELETE' }); if (!tpl) SELECTED_PROFILE = null; await reload(); detail.innerHTML = '<p class="muted">Deleted.</p>' }
     catch (err) { $('#p-msg').className = 'err'; $('#p-msg').textContent = err.message }
   })
 }
@@ -1749,18 +1924,64 @@ function showLogin() {
   setInterval(() => showTip((tip + 1) % TIPS.length), 5200)
   setInterval(() => { step = (step + 1) % 7; showStep() }, 1200)
   $('#login-user').focus()
-  fetch('/v1/auth/config').then((r) => r.json()).then((c) => { $('#signup-switch').hidden = !c.signup_enabled }).catch(() => {})
+  fetch('/v1/auth/config').then((r) => r.json()).then((c) => {
+    $('#forgot-switch').hidden = !c.reset_enabled || !!resetToken
+    $('#signup-switch').hidden = !c.signup_enabled || !!resetToken
+    if (!c.signup_enabled) return
+    $('#signup-industry').insertAdjacentHTML('beforeend', c.industries.map((i) => `<option>${esc(i)}</option>`).join(''))
+    $('#signin-note').textContent = 'New here? Create an account to start a 7-day free trial'
+    if (location.pathname === '/register' && !resetToken) $('#signup-switch').click()
+  }).catch(() => {})
 }
-let signingUp = false
-$('#signup-switch').addEventListener('click', () => {
-  signingUp = !signingUp
-  $('#login-title').textContent = signingUp ? 'Create your account' : 'Sign in to ID Verify'
-  $('#signup-name').hidden = !signingUp
-  $('.signin-btn').firstChild.textContent = signingUp ? 'Create account ' : 'Sign in '
-  $('#signup-switch').textContent = signingUp ? 'I already have an account' : 'Create an account'
-  $('#login-pass').autocomplete = signingUp ? 'new-password' : 'current-password'
+let loginMode = 'signin' // signin | signup | forgot | reset
+let resetToken = ''
+const LOGIN_TEXT = {
+  signin: ['Sign in to ID Verify', 'Pick up the checks waiting for you.', 'Sign in '],
+  signup: ['Create your account', '7 days free, with your first project set up for you.', 'Create account '],
+  forgot: ['Reset your password', 'We email you a link to choose a new one.', 'Send the link '],
+  reset: ['Choose a new password', 'At least 8 characters.', 'Save the password '],
+}
+function setLoginMode(mode) {
+  loginMode = mode
+  const [title, blurb, button] = LOGIN_TEXT[mode]
+  $('#login-title').textContent = title
+  $('#login-title').nextElementSibling.textContent = blurb
+  $('.signin-btn').firstChild.textContent = button
+  // disabled as well as hidden: a hidden field must not be required
+  $$('.signup-only').forEach((f) => { f.hidden = f.disabled = mode !== 'signup' })
+  $$('.email-part').forEach((f) => { f.hidden = f.disabled = mode === 'reset' })
+  $$('.password-part').forEach((f) => { f.hidden = f.disabled = mode === 'forgot' })
+  $('#login-form').classList.toggle('registering', mode !== 'signin')
+  $('#signup-switch').textContent = mode === 'signup' ? 'I already have an account' : 'Create an account'
+  $('#forgot-switch').textContent = mode === 'forgot' ? 'Back to sign in' : 'Forgot your password?'
+  $('#login-pass').autocomplete = mode === 'signin' ? 'current-password' : 'new-password'
   $('#login-msg').hidden = true
-})
+}
+const loginNote = (text, ok = false) => {
+  $('#login-msg').hidden = false
+  $('#login-msg').classList.toggle('good', ok)
+  $('#login-msg').textContent = text
+}
+$('#signup-switch').addEventListener('click', () => setLoginMode(loginMode === 'signup' ? 'signin' : 'signup'))
+$('#forgot-switch').addEventListener('click', () => setLoginMode(loginMode === 'forgot' ? 'signin' : 'forgot'))
+
+const postAuth = (path, body) => fetch(`/v1/auth/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const failure = async (res, otherwise) => { const { detail } = await res.json().catch(() => ({})); return typeof detail === 'string' ? detail : otherwise }
+// A link from an email: /#verify=<token> or /#reset=<token>
+async function openEmailLink() {
+  const [, kind, token] = location.hash.match(/^#(verify|reset)=([\w-]+)$/) || []
+  if (!kind) return false
+  history.replaceState(null, '', '/') // the token does not stay in the address bar
+  if (kind === 'reset') resetToken = token
+  showLogin()
+  if (kind === 'reset') setLoginMode('reset')
+  else {
+    const res = await postAuth('verify', { token })
+    if (res.ok) loginNote('Your email is confirmed. Sign in.', true)
+    else loginNote(await failure(res, 'That link did not work.'))
+  }
+  return true
+}
 $('#peek').addEventListener('click', () => {
   const p = $('#login-pass')
   p.type = p.type === 'password' ? 'text' : 'password'
@@ -1768,13 +1989,22 @@ $('#peek').addEventListener('click', () => {
 })
 $('#login-pass').addEventListener('keyup', (e) => { $('#caps').hidden = !e.getModifierState?.('CapsLock') })
 
+// pasted into a tab that is already open, only the part after '#' changes and nothing would load
+addEventListener('hashchange', () => { if (/^#(verify|reset)=/.test(location.hash)) location.reload() })
+
 async function start() {
   loadHealth()
+  if (await openEmailLink()) return
   let me
   try { me = await api('/v1/auth/me') } catch { return } // not signed in: the form is showing
   ME = me.user
   const admin = !ME || ME.role === 'superadmin'
   $$('[data-admin]').forEach((b) => { b.hidden = !admin })
+  if (!admin) {
+    $$('nav [data-group="verify"] button').forEach((b) => { b.hidden = true }) // that section leaves the rail: checks are run inside a project
+    $('.rail-btn[data-section="setup"]').lastChild.textContent = 'Projects'
+    $('nav [data-group="setup"]').dataset.title = 'Projects'
+  }
   $('#default-password').hidden = !me.default_password
   $('#must-change').hidden = !ME?.must_change_password
   if (ME) {
@@ -1804,13 +2034,19 @@ $('#login-form').addEventListener('submit', async (e) => {
   const f = e.target.elements
   const button = $('.signin-btn')
   button.disabled = true
-  const who = { username: f.username.value, password: f.password.value }
-  const res = await fetch(signingUp ? '/v1/auth/signup' : '/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(signingUp ? { ...who, full_name: f.full_name.value || null } : { ...who, remember: f.remember.checked }) })
-  if (res.ok) return location.reload()
+  const username = f.username.value
+  const password = f.password.value
+  let res
+  if (loginMode === 'forgot') res = await postAuth('forgot', { username })
+  else if (loginMode === 'reset') res = await postAuth('reset', { token: resetToken, password })
+  else if (loginMode === 'signup') res = await postAuth('signup', { username, password, ...Object.fromEntries(['full_name', 'company', 'phone', 'industry', 'password_confirmation'].map((n) => [n, f[n].value])) })
+  else res = await postAuth('login', { username, password, remember: f.remember.checked })
   button.disabled = false
-  $('#login-msg').hidden = false
-  $('#login-msg').textContent = (await res.json().catch(() => ({}))).detail || 'Could not sign in.'
+  if (!res.ok) return loginNote(await failure(res, loginMode === 'signin' ? 'Could not sign in.' : 'Please fill in every field.'))
+  if (loginMode === 'forgot') { setLoginMode('signin'); return loginNote('If there is an account with that address, a link is on its way.', true) }
+  if (loginMode === 'reset') { resetToken = ''; f.password.value = ''; setLoginMode('signin'); return loginNote('Password saved. Sign in with it.', true) }
+  if (loginMode === 'signup' && (await res.json()).verify) { f.password.value = ''; setLoginMode('signin'); return loginNote('Check your email and open the link to finish signing up.', true) }
+  return location.pathname === '/register' ? location.assign('/') : location.reload()
 })
 $('#sign-out').addEventListener('click', async () => {
   await fetch('/v1/auth/logout', { method: 'POST' })
@@ -1819,13 +2055,34 @@ $('#sign-out').addEventListener('click', async () => {
 
 const say = (el, text, ok = true) => { el.className = ok ? 'ok' : 'err'; el.textContent = text }
 
+let activityShown = 0
+async function loadActivity(more = false) {
+  if (!more) activityShown = 0
+  try {
+    const q = encodeURIComponent($('#activity-q').value.trim())
+    const { items, total } = await api(`/v1/audit?q=${q}&offset=${activityShown}`)
+    const rows = items.map((e) => `<tr><td class="muted">${when(e.at)}</td><td>${esc(e.who)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td>
+      <td>${e.detail ? `<details><summary>Show</summary><pre class="activity-detail">${esc(JSON.stringify(e.detail, null, 2))}</pre></details>` : ''}</td>
+      <td class="muted">${esc(e.address || '')}</td></tr>`).join('')
+    if (more) $('#activity-list tbody').insertAdjacentHTML('beforeend', rows)
+    else $('#activity-list').innerHTML = `<table class="data-table"><thead><tr><th>Date &amp; Time</th><th>Who</th><th>What</th><th>On</th><th>Details</th><th>Address</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="muted">Nothing here yet.</td></tr>'}</tbody></table>`
+    activityShown += items.length
+    $('#activity-more').hidden = activityShown >= total
+    $('#activity-msg').textContent = ''
+  } catch (err) { say($('#activity-msg'), err.message, false) }
+}
+$('#activity-more').addEventListener('click', () => loadActivity(true))
+let activityTimer
+$('#activity-q').addEventListener('input', () => { clearTimeout(activityTimer); activityTimer = setTimeout(loadActivity, 300) })
+
 let USERS = []
 function renderUsers() {
   const q = $('#user-q').value.trim().toLowerCase()
   const role = $('#user-role').value
   const items = USERS.filter((u) => (!role || u.role === role) && `${u.username} ${u.full_name || ''}`.toLowerCase().includes(q))
   $('#users-list').innerHTML = `<table class="data-table"><tr><th>User</th><th>Email</th><th>Role</th><th>Plan</th><th>This month</th><th>Added</th><th class="end">Actions</th></tr>${items.map((u) => `<tr>
-    <td><b>${esc(u.full_name || u.username)}</b>${u.id === ME?.id ? ' <span class="muted">(you)</span>' : ''}</td><td>${esc(u.username)}</td>
+    <td><b>${esc(u.full_name || u.username)}</b>${u.id === ME?.id ? ' <span class="muted">(you)</span>' : ''}${u.company ? `<div class="muted small">${esc(u.company)} · ${esc(u.phone || '')}</div>` : ''}</td><td>${esc(u.username)}</td>
     <td><span class="badge b-reviewed">${u.role === 'superadmin' ? 'Superadmin' : 'User'}</span></td>
     <td>${u.role === 'superadmin' ? '<span class="muted">–</span>' : `<select data-plan-user="${u.id}" aria-label="Plan for ${esc(u.username)}"><option value="">No limits</option>${PLANS.map((p) => `<option value="${p.id}" ${p.id === u.plan_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${u.plan_id && !PLANS.some((p) => p.id === u.plan_id) ? `<option value="${u.plan_id}" selected>${esc(u.plan)} (deleted)</option>` : ''}</select>`}</td>
     <td>${num(u.used_this_month)}${u.monthly_checks == null ? '' : ` of ${num(u.monthly_checks)}`}${u.expires_at && new Date(u.expires_at) < new Date() ? ' <span class="badge b-fake">ended</span>' : ''}</td><td class="muted">${when(u.created_at)}</td>
@@ -1846,8 +2103,10 @@ function renderUsers() {
     loadUsers()
   }))
   $$('[data-delete-user]').forEach((b) => b.addEventListener('click', async () => {
-    if (!await uiConfirm(`Delete the user ${name(b.dataset.deleteUser)}?`, { title: 'Delete user', okText: 'Delete user', danger: true })) return
-    try { await api(`/v1/users/${b.dataset.deleteUser}`, { method: 'DELETE' }); loadUsers() }
+    const who = name(b.dataset.deleteUser)
+    const typed = await uiPrompt({ title: 'Delete user', label: `This deletes ${who}, and every project only they are in with its checks and images. It cannot be undone. Type ${who} to confirm.`, okText: 'Delete user' })
+    if (typed !== who) return
+    try { await api(`/v1/users/${b.dataset.deleteUser}?with_data=true`, { method: 'DELETE' }); loadUsers() }
     catch (err) { say($('#user-msg'), err.message, false) }
   }))
 }
@@ -1917,9 +2176,12 @@ const words = (v) => LABELS[v] || String(v).replace(/_/g, ' ')
 async function apiOptions(select) {
   const chosen = select.value
   await fetchProfiles()
-  select.innerHTML = '<option value="">All APIs</option>' + PROFILES.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('')
-  select.value = chosen
+  select.innerHTML = '<option value="">All projects</option>' + PROFILES.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join('')
+  select.value = PROJECT || (select.dataset.ws ? '' : chosen)
+  select.dataset.ws = PROJECT ? '1' : ''
+  select.closest('label').hidden = !!PROJECT
 }
+const projectName = (slug) => PROFILES.find((p) => p.slug === slug)?.name || slug
 // The filter row of a page as a query string; empty boxes are left out
 const query = (form) => new URLSearchParams([...new FormData(form)].filter(([, v]) => v)).toString()
 
@@ -1959,10 +2221,10 @@ async function loadDashboard() {
       </div>
       <div class="card"><h2>Documents per day</h2>${columns(d.by_day)}</div>
       <div class="grid2">
-        <div class="card"><h2>Most used APIs</h2>${bars(d.by_api.map((a) => [a.api, a.documents]))}</div>
+        <div class="card"><h2>Most used projects</h2>${bars(d.by_api.map((a) => [a.api, a.documents, projectName(a.api)]))}</div>
         <div class="card"><h2>Results</h2>${bars(Object.entries(d.verdicts).map(([k, n]) => [k, n, words(k)]), (k) => VERDICT_COLOR[k] || 'var(--muted)')}</div>
         <div class="card"><h2>Document types received</h2>${bars(Object.entries(d.doc_types).map(([k, n]) => [k, n, k === 'unknown' ? 'Unknown' : typeName(k)]))}</div>
-        <div class="card"><h2>Recently refused calls</h2>${d.recent_refusals.length ? `<table><tr><th>When</th><th>API</th><th>Why</th></tr>${d.recent_refusals.map((r) => `<tr><td class="muted">${when(r.at)}</td><td>${esc(r.api || '')}</td><td>${r.status} · ${esc(r.error || '')}</td></tr>`).join('')}</table>` : '<p class="muted">None in this period.</p>'}</div>
+        <div class="card"><h2>Recently refused calls</h2>${d.recent_refusals.length ? `<table><tr><th>Date &amp; Time</th>${PROJECT ? '' : '<th>Project</th>'}<th>Why</th></tr>${d.recent_refusals.map((r) => `<tr><td class="muted">${when(r.at)}</td><td>${esc(r.api || '')}</td><td>${r.status} · ${esc(r.error || '')}</td></tr>`).join('')}</table>` : '<p class="muted">None in this period.</p>'}</div>
       </div>`
   } catch (err) { $('#dash-body').innerHTML = `<p class="err">${esc(err.message)}</p>` }
 }
@@ -1980,11 +2242,11 @@ async function loadResults() {
   try {
     const { items, total } = await api(`/v1/stats/results?${q}&limit=${PAGE}&offset=${resultsOffset}`)
     $('#results-body').innerHTML = `<div class="card table-wrap"><table>
-      <tr><th>When</th><th>API</th><th>Reference</th><th>Document</th><th>Name read</th><th>Number read</th><th>Result</th></tr>
-      ${items.map((r) => `<tr class="row-link" data-id="${r.id}" tabindex="0"><td class="muted">${when(r.created_at)}</td><td>${esc(r.api || '')}</td><td>${esc(r.reference || '')}</td>
+      <tr><th>Date &amp; Time</th>${PROJECT ? '' : '<th>Project</th>'}<th>Reference</th><th>Document</th><th>Name read</th><th>Number read</th><th>Result</th></tr>
+      ${items.map((r) => `<tr class="row-link" data-id="${r.id}" tabindex="0"><td class="muted">${when(r.created_at)}</td>${PROJECT ? '' : `<td>${esc(r.api || '')}</td>`}<td>${esc(r.reference || '')}</td>
         <td>${r.document_type ? tag(r.document_type) : '<span class="muted">unknown</span>'}</td><td>${esc(r.full_name_en || r.full_name_np || '')}</td>
         <td>${esc(r.citizenship_number || r.document_number || '')}</td><td><span class="badge b-${esc(r.verdict)}">${esc(words(r.verdict))}</span>${r.flagged ? ' <span class="badge b-fake">flagged</span>' : ''}</td></tr>`).join('')
-        || '<tr><td colspan="7" class="muted">No results for these filters.</td></tr>'}</table></div>
+        || `<tr><td colspan="${PROJECT ? 6 : 7}" class="muted">No results for these filters.</td></tr>`}</table></div>
       <div class="row-form"><button type="button" class="secondary" id="results-prev" ${resultsOffset ? '' : 'disabled'}>Newer</button>
         <button type="button" class="secondary" id="results-next" ${resultsOffset + PAGE < total ? '' : 'disabled'}>Older</button>
         <span class="muted">${total ? `${resultsOffset + 1}–${Math.min(resultsOffset + PAGE, total)} of ${num(total)}` : ''}</span></div>`
@@ -2013,7 +2275,7 @@ async function loadReports() {
     $('#report-body').innerHTML = `
       <div class="card"><h2>Report ${esc(d.start)} to ${esc(d.end)}${form.elements.profile.value ? ` · ${esc(form.elements.profile.value)}` : ''}</h2>
         ${table(['Documents', 'Flagged', 'Calls', 'Refused', 'Average time'], [[num(t.documents), num(t.flagged), num(t.calls), num(t.refused), seconds(t.average_ms)]])}</div>
-      <div class="card"><h2>By API</h2>${table(['API', 'Documents', 'Flagged', 'Refused calls', 'Average time'], d.by_api.map((a) => [esc(a.api), num(a.documents), num(a.flagged), num(a.refused), seconds(a.average_ms)]), 'No activity.')}</div>
+      <div class="card"><h2>By project</h2>${table(['Project', 'Documents', 'Flagged', 'Refused calls', 'Average time'], d.by_api.map((a) => [esc(projectName(a.api)), num(a.documents), num(a.flagged), num(a.refused), seconds(a.average_ms)]), 'No activity.')}</div>
       <div class="grid2">
         <div class="card"><h2>By result</h2>${table(['Result', 'Documents'], Object.entries(d.verdicts).map(([k, n]) => [esc(words(k)), num(n)]), 'No documents.')}</div>
         <div class="card"><h2>By document type</h2>${table(['Type', 'Documents'], Object.entries(d.doc_types).map(([k, n]) => [esc(k === 'unknown' ? 'Unknown' : typeName(k)), num(n)]), 'No documents.')}</div>
@@ -2031,7 +2293,7 @@ const limit = (v) => (v == null ? 'No limit' : num(v))
 async function loadPlans() {
   try {
     PLANS = (await api('/v1/plans')).items
-    $('#plans-list').innerHTML = `<table class="data-table"><tr><th>Plan</th><th>Checks a month</th><th>APIs</th><th>Ends after</th><th class="end">Actions</th></tr>${PLANS.map((p) => `<tr>
+    $('#plans-list').innerHTML = `<table class="data-table"><tr><th>Plan</th><th>Checks a month</th><th>Projects</th><th>Ends after</th><th class="end">Actions</th></tr>${PLANS.map((p) => `<tr>
       <td><b>${esc(p.name)}</b></td><td>${limit(p.monthly_checks)}</td><td>${limit(p.max_apis)}</td><td>${p.trial_days ? `${p.trial_days} days` : 'Never'}</td>
       <td class="end"><button type="button" class="secondary" data-edit-plan="${p.id}">Edit</button> <button type="button" class="ghost-danger" data-delete-plan="${p.id}">Delete</button></td></tr>`).join('')
       || '<tr><td colspan="5" class="muted">No plans yet. Users without a plan have no limits.</td></tr>'}</table>`
@@ -2079,14 +2341,14 @@ function mountApiTools(detail, slug) {
   const code = samples(slug)
   const card = document.createElement('div')
   card.className = 'card set-card'
-  card.innerHTML = `<div class="set-head"><div><h2>Use this API</h2><p class="muted">Send a document with one of the keys above. Add <code>mode=async</code> and a <code>callback_url</code> to be told when it is done.</p></div></div>
+  card.innerHTML = `<div class="set-head"><div><h2>Use this project</h2><p class="muted">Send a document with one of the keys above. Add <code>mode=async</code> and a <code>callback_url</code> to be told when it is done.</p></div></div>
     <div class="chips">${Object.keys(code).map((k, i) => `<button type="button" class="${i ? 'secondary' : ''}" data-lang="${k}">${k}</button>`).join('')}
       <button type="button" class="ghost" data-copy>Copy</button></div>
     <pre class="code"></pre>
     <h3>Try it</h3>
     <form class="row-form" data-try><label>Image <input type="file" name="image" accept="image/*" required /></label>
       <label>Document type <select name="doc_type">${docTypeOptions()}</select></label><button type="submit">Send test</button></form>
-    <p class="muted small">A test is a real check: it is kept in Results and counts towards the monthly limit.</p>
+    <p class="muted small">A test is a real check: it is kept with this project's checks and counts towards the monthly limit.</p>
     <div data-result></div>`
   detail.append(card)
   const pre = $('.code', card)
@@ -2114,4 +2376,5 @@ function mountApiTools(detail, slug) {
 
 Object.assign(loaders, { dashboard: loadDashboard, results: loadResults, reports: loadReports, plans: loadPlans })
 
+mountWorkspaceNav()
 start().then(() => { if (!document.body.classList.contains('signed-out')) route() })

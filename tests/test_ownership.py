@@ -47,6 +47,11 @@ def test_only_superadmin_can_create_edit_or_delete_apis(two_users):
     assert client.get("/v1/rules").status_code == 403
 
 
+def test_project_pages_have_their_own_addresses(two_users):
+    client, _, _ = two_users
+    assert "<html" in client.get("/projects/kyc/review/some-check").text
+
+
 def test_user_with_access_can_add_api_rule_only_without_changing_other_settings(two_users, engines):
     client, made, _ = two_users
     as_user(client, "sita")
@@ -106,7 +111,7 @@ def test_a_user_sees_only_their_own(two_users):
         assert client.post(f"/v1/checks/{check_id}/review", json=review).status_code == 404
     for slug in ("kyc", "default"):
         assert client.get(f"/v1/profiles/{slug}").status_code == 404
-        assert client.put(f"/v1/profiles/{slug}", json={"name": "mine now"}).status_code == 403
+        assert client.put(f"/v1/profiles/{slug}", json={"name": "mine now"}).status_code == 404
         assert client.delete(f"/v1/profiles/{slug}").status_code == 403
         assert client.get(f"/v1/profiles/{slug}/keys").status_code == 404
         assert client.post(f"/v1/profiles/{slug}/keys", json={}).status_code == 404

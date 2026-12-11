@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import Principal, require_key
 from app.db import get_db
 from app.models import Profile, Template
 from app.routes.profiles import ProfileIn, ProfilePatch
-from app.services import profiles as svc
+from app.services import audit, profiles as svc
 
 router = APIRouter(prefix="/v1/templates", tags=["templates"])
 
@@ -38,7 +39,7 @@ def list_templates(db: Session = Depends(get_db)):
 
 
 @router.post("", status_code=201)
-def create_template(body: ProfileIn, db: Session = Depends(get_db)):
+def create_template(body: ProfileIn, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     try:
         slug = svc.clean_slug(body.slug or body.name)
         if svc.template_by_slug(db, slug):
@@ -51,6 +52,7 @@ def create_template(body: ProfileIn, db: Session = Depends(get_db)):
         raise HTTPException(422, str(exc))
     db.add(template)
     db.commit()
+    audit.record(db, principal, "template created", template.slug)
     return _describe(db, template)
 
 
@@ -60,7 +62,7 @@ def get_template(slug: str, db: Session = Depends(get_db)):
 
 
 @router.put("/{slug}")
-def update_template(slug: str, body: ProfilePatch, db: Session = Depends(get_db)):
+def update_template(slug: str, body: ProfilePatch, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     template = _get(db, slug)
     if body.overrides is not None:
         try:
@@ -70,11 +72,13 @@ def update_template(slug: str, body: ProfilePatch, db: Session = Depends(get_db)
     if body.name is not None:
         template.name = body.name.strip()
     db.commit()
+    audit.record(db, principal, "template changed", slug)
     return _describe(db, template)
 
 
 @router.delete("/{slug}")
-def delete_template(slug: str, db: Session = Depends(get_db)):
+def delete_template(slug: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     db.delete(_get(db, slug))
     db.commit()
+    audit.record(db, principal, "template deleted", slug)
     return {"deleted": True}

@@ -284,6 +284,7 @@ th, td { padding: 11px 14px; }
 .split { grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
 .list li { padding: 14px 16px; gap: 7px; }
 #review-detail { display: flex; flex-direction: column; min-width: 0; }
+#customer-detail { min-width: 0; overflow-x: auto; }
 #review-decision { order: -1; position: static; }
 #review-decision .card { box-shadow: var(--shadow); margin-bottom: 20px; }
 #review-detail .result { grid-template-columns: minmax(300px, 42%) minmax(0, 1fr); gap: 28px; }
@@ -594,18 +595,70 @@ a.button.secondary { background: #fff; color: var(--accent); }
 
 #profile-detail > .card:last-child { margin-top: 16px; }
 
-/* Reading the text: a highlighter runs along the card, line after line (7 lines of .9s) */
-.reader, .reading-tag { display: none; }
-.reading .beam { opacity: .35; }
-.reading .reader { display: block; position: absolute; height: 8%; border-radius: 3px; background: rgba(250, 204, 21, .38); border-right: 2px solid #f59e0b; box-shadow: 0 0 10px rgba(250, 204, 21, .6); animation: read-x .9s ease-in-out infinite, read-y 6.3s steps(7) infinite; }
-.reading .reading-tag { display: block; position: absolute; left: 8px; bottom: 8px; padding: 3px 10px; border-radius: 99px; background: rgba(11, 18, 34, .85); color: #fde68a; font-size: 11px; font-weight: 600; }
-.reading-tag::after { content: ""; animation: dots 1.2s steps(1) infinite; }
-@keyframes read-x { from { left: 6%; width: 0; } 75% { left: 6%; width: 88%; } to { left: 94%; width: 0; } }
-@keyframes read-y { from { top: 8%; } to { top: 92%; } }
-@keyframes dots { 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
-.steps li.busy[data-step="docshield"] .step-name, .steps li.busy[data-step="ocr"] .step-name { background: linear-gradient(90deg, var(--text) 40%, #93c5fd 50%, var(--text) 60%) 100% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.6s linear infinite; }
+/* The check as a film would show it: a dark console, the card under analysis, print being lifted off it.
+   The console is dark in both themes, so its colours are fixed here. */
+.progress-card { --ink: #e2ecff; --dim: #7f93b8; --neon: #38e8ff; position: relative; overflow: hidden; grid-template-columns: minmax(280px, 540px) minmax(0, 1fr); align-items: stretch; border-color: #17325c; background: radial-gradient(900px 420px at 15% 0%, #112a55, transparent 70%), #070d1a; color: var(--ink); box-shadow: 0 24px 60px rgba(2, 8, 23, .45), inset 0 0 80px rgba(56, 189, 248, .06); }
+.progress-card::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(148, 197, 255, .045) 0 1px, transparent 1px 3px); }
+.progress-card h2 { color: var(--ink); }
+.progress-card .muted { color: var(--dim); }
+.progress-card .progress { background: #12233f; }
+.progress-card .progress-pct { color: var(--neon); font-size: 30px; text-shadow: 0 0 14px rgba(56, 232, 255, .7); }
+.progress-card .progress div { background: linear-gradient(90deg, #2563eb, var(--neon)); box-shadow: 0 0 12px rgba(56, 232, 255, .8); }
+.progress-card .steps li { padding: 6px 10px; }
+.progress-card .steps li.wait { color: var(--dim); }
+.progress-card .steps li.busy { background: linear-gradient(90deg, rgba(56, 232, 255, .16), transparent); box-shadow: inset 2px 0 var(--neon); }
+.progress-card .steps li::before { background: #0b1528; border-color: #24406d; }
+.progress-card .steps li.busy::before { border-color: #1d3b66; border-top-color: var(--neon); }
+.progress-card .steps li.done::before { background: var(--ok); border-color: var(--ok); }
+.progress-card .steps li:not(:last-child)::after { background: #1b3155; }
+.progress-card .steps li.done:not(:last-child)::after { background: var(--ok); }
+.progress-card .step-found[class*=" s-"] { color: color-mix(in srgb, var(--s) 55%, #fff); background: color-mix(in srgb, var(--s) 30%, #0b1528); }
+
+.progress-card .scan-stage { position: relative; align-content: center; min-height: 460px; padding: 44px 30px; border: 1px solid #16315c; overflow: hidden; background: linear-gradient(rgba(56, 189, 248, .07) 1px, transparent 1px) 0 0 / 26px 26px, linear-gradient(90deg, rgba(56, 189, 248, .07) 1px, transparent 1px) 0 0 / 26px 26px, radial-gradient(circle at 50% 45%, #10264c, #050a14 78%); }
+.scan-stage::after { content: ""; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: conic-gradient(transparent 0 300deg, rgba(56, 232, 255, .13) 358deg, transparent); animation: spin 5s linear infinite; pointer-events: none; }
+.scan, .hud-tag, .hud-readout { z-index: 1; }
+.progress-card .scan img { max-height: 380px; filter: saturate(.85) contrast(1.08); }
+.hud-tag, .hud-readout { position: absolute; left: 14px; font: 600 10.5px/1 ui-monospace, Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--neon); }
+.hud-tag { top: 14px; }
+.hud-tag::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 8px #f43f5e; animation: blink 1s steps(1) infinite; }
+.hud-readout { bottom: 14px; font-variant-numeric: tabular-nums; }
+@keyframes blink { 50% { opacity: .2; } }
+
+.scan-view .grid { position: absolute; inset: 0; background: linear-gradient(rgba(56, 232, 255, .13) 1px, transparent 1px) 0 0 / 100% 12.5%, linear-gradient(90deg, rgba(56, 232, 255, .13) 1px, transparent 1px) 0 0 / 10% 100%; mix-blend-mode: screen; }
+.lines { position: absolute; inset: 0; }
+.line-box { position: absolute; overflow: visible; box-sizing: content-box; padding: 2px; margin: -3px; border: 1px solid transparent; border-radius: 2px; opacity: 0; transition: opacity .3s, border-color .3s; }
+.line-box.seen { opacity: 1; border-color: rgba(56, 232, 255, .55); background: rgba(56, 232, 255, .09); }
+.line-box.on { border: 1.5px solid #fde047; background: linear-gradient(90deg, transparent, rgba(253, 224, 71, .55), transparent) 0 0 / 60% 100% no-repeat, rgba(253, 224, 71, .16); box-shadow: 0 0 14px rgba(253, 224, 71, .85); animation: lock-on .35s ease-out, swipe 1.1s linear; }
+@keyframes lock-on { from { transform: scale(1.35, 2.6); opacity: 0; } }
+@keyframes swipe { from { background-position: -120% 0; } to { background-position: 220% 0; } }
+.cross { position: absolute; width: 0; height: 0; transition: left .45s cubic-bezier(.7, 0, .2, 1), top .45s cubic-bezier(.7, 0, .2, 1); }
+.cross::before, .cross::after { content: ""; position: absolute; background: rgba(253, 224, 71, .55); }
+.cross::before { left: -1000px; width: 2000px; top: 0; height: 1px; }
+.cross::after { top: -1000px; height: 2000px; left: 0; width: 1px; }
+.fly-strip { position: fixed; z-index: 50; transform-origin: 0 0; border: 1px solid #fde047; border-radius: 3px; box-shadow: 0 0 18px rgba(253, 224, 71, .8); pointer-events: none; }
+
+.extract { margin: 6px 0 10px; border: 1px solid #16315c; border-radius: 10px; background: rgba(4, 10, 22, .65); }
+.extract-head { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #16315c; font: 600 10.5px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--neon); }
+.extract-count { color: var(--dim); }
+.extract-feed { list-style: none; margin: 0; padding: 6px 12px; height: 188px; overflow: auto; scrollbar-width: thin; }
+.extract-feed li { display: grid; grid-template-columns: 62px minmax(0, 1fr) 86px; align-items: center; gap: 10px; padding: 5px 0; animation: rise .35s ease both; }
+.extract-feed li + li { border-top: 1px dashed #14294a; }
+.extract-feed li:not(.ex-field):nth-child(n+3) { opacity: .55; }
+.extract-feed li.ex-field { grid-template-columns: 130px minmax(0, 1fr); }
+.ex-key { font: 600 10px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.ex-strip canvas { display: block; max-width: 100%; height: 30px; object-fit: contain; object-position: left; border-radius: 3px; filter: grayscale(1) contrast(1.35); }
+.ex-code { font: 11px ui-monospace, Consolas, monospace; text-align: right; color: var(--neon); opacity: .7; white-space: nowrap; }
+.ex-value { font: 600 14px/1.35 ui-monospace, Consolas, "Noto Sans Devanagari", monospace; color: #a7f3d0; text-shadow: 0 0 10px rgba(52, 211, 153, .55); overflow-wrap: anywhere; }
+
+.stamp { position: absolute; left: 50%; top: 50%; translate: -50% -50%; rotate: -9deg; padding: 8px 18px; border: 3px solid var(--v); border-radius: 8px; background: rgba(5, 10, 20, .82); color: var(--v); font-size: 22px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 0 26px var(--v); display: none; }
+.finished .stamp { display: block; animation: slam .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes slam { from { transform: scale(3); opacity: 0; } }
+.finished .scan-stage::after, .finished .cross, .finished .hud-tag::before { display: none; }
+
+@media (max-width: 900px) { .progress-card { grid-template-columns: 1fr; } .progress-card .scan-stage { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .scan-stage::after, .cross, .hud-tag::before { display: none; } .line-box.on, .extract-feed li, .finished .stamp { animation: none; } }
+.steps li.busy[data-step="docshield"] .step-name, .steps li.busy[data-step="ocr"] .step-name { background: linear-gradient(90deg, var(--ink) 40%, var(--neon) 50%, var(--ink) 60%) 100% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.6s linear infinite; }
 @keyframes shimmer { to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .reading .reader { display: none; } .reading-tag::after { animation: none; } .steps li.busy .step-name { animation: none; } }
 .result-top #check-decision, .result-top #review-decision { position: static; }
 @media (max-width: 1250px) { #check-result .result > div:nth-child(2) { position: static; } }
 
@@ -770,3 +823,55 @@ a.button.secondary { background: #fff; color: var(--accent); }
   :root[data-theme="dark"] main,
   :root[data-theme="dark"] .content { background: #fff; color: #0f172a; }
 }
+
+/* A project's workspace: Rules and API & keys are two halves of the one project editor */
+#tab-profiles:is(.ws-rules, .ws-api) > .page-head, #tab-profiles:is(.ws-rules, .ws-api) :is(#profile-new, #profiles-admin, #profile-list) { display: none; }
+#tab-profiles:is(.ws-rules, .ws-api) #profiles-split { display: block; }
+.ws-rules #profile-detail > :not(.p-own), .ws-api #profile-detail > .p-own, .ws-rules #p-delete { display: none; }
+#ws-switch { width: 100%; margin: 4px 0 10px; }
+.rail-btn[hidden] { display: none; }
+
+.applied { padding: 12px 16px; }
+.applied summary { cursor: pointer; }
+.applied ul, .rule-list { margin: 6px 0 12px; padding-left: 0; list-style: none; }
+.applied li, .rule-list li { padding: 3px 0; }
+select.role { width: auto; min-height: 0; padding: 2px 24px 2px 8px; }
+/* What a role cannot do is not offered (the server refuses it too) */
+body[data-role="viewer"] :is(.decision-form, .rerun, #check-again),
+body:is([data-role="viewer"], [data-role="reviewer"]) :is(#p-rule-new, [data-p-rule-del], .decision-form [data-delete]) { display: none; }
+
+#profiles-split > #profile-list { max-height: none; }
+#profiles-split > #profile-list[hidden] { display: none; }
+#profile-list li[data-slug] { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#profile-list li button { flex: none; width: auto; min-height: 0; margin: 0 0 0 auto; padding: 5px 12px; font-size: 12px; }
+body:is([data-role="viewer"], [data-role="reviewer"]) :is(.p-key-edit, .p-revoke, #p-key-new, label:has(> #p-key-label)) { display: none; }
+
+.signup-only { border: 0; margin: 0; padding: 0; min-width: 0; }
+.signup-only[hidden] { display: none; }
+.signin form.registering label.remember { display: none; }
+.signin fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.signin button.link { display: block; margin: 12px auto 0; }
+.signin .login-error.good { background: rgba(22,163,74,.12); border-color: rgba(22,163,74,.35); color: var(--ok); }
+.activity-detail { margin: 6px 0 0; max-width: 520px; max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.signin .field select { width: 100%; height: 44px; padding: 0 12px; border-radius: 12px; background-color: var(--bg); }
+
+/* One rule: what it is on the left, as wide as there is room; its controls in one line on the right */
+.rule-group { margin: 18px 0 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rule-row:last-of-type { border-bottom: 0; }
+.rule-about { flex: 1; min-width: 0; }
+.rule-about .small { margin-top: 3px; max-width: 110ch; }
+.rule-controls { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 10px; }
+.rule-controls select { width: 214px; }
+.rule-controls .p-pattern { width: 80px; }
+.rule-controls > span:not(.badge) { min-width: 100px; }
+@media (max-width: 900px) { .rule-row { flex-direction: column; align-items: stretch; } .rule-controls { flex-wrap: wrap; justify-content: flex-start; } }
+
+
+/* Review and Customers: a full-width list, one line each, with the details in a window over it */
+#review-list, #customer-list { width: 100%; }
+#review-list li, #customer-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+#review-list li > div:first-child, #customer-list li > div:first-child { min-width: 220px; }
+#review-list li > div:last-child:not(:first-child), #customer-list li > div:last-child:not(:first-child) { margin-left: auto; }
+.detail-dialog { width: min(1240px, 95vw); max-width: 95vw; max-height: 92vh; padding: 0 20px 20px; overflow: auto; overscroll-behavior: contain; }
+.detail-close { position: sticky; top: 0; z-index: 5; display: block; margin-left: auto; margin-block: 12px; }

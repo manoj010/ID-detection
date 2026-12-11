@@ -18,3 +18,7 @@ model-pack/**/*.safetensors
 # graphify output
 graphify-out/
 model-pack/
+
+
+# database and image backups (they hold identity documents)
+backups/

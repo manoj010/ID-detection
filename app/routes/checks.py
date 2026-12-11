@@ -1,20 +1,24 @@
+import ipaddress
+import socket
+from urllib.parse import urlsplit
 import uuid
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import storage
-from app.auth import Principal, admin_only, can_see, require_key, staff_only, visible_profiles
+from app.auth import Principal, admin_only, can_see, need_role, require_key, staff_only, visible_profiles
 from app.config import get_settings
 from app.db import get_db
-from app.models import Check, Profile, TrainingSample
+from app.models import Check, Profile, TrainingSample, User
 from app.services import checks as svc
 from app.services import profiles as profiles_svc
 from app.services import faces as faces_svc
+from app.services import audit, purge, signup
 from app.services import usage, worker
 
 router = APIRouter(prefix="/v1/checks", tags=["checks"])
@@ -61,15 +65,31 @@ def _profile_for(db: Session, principal: Principal, slug: str | None):
     else:
         mine = visible_profiles(db, principal)
         if not mine:
-            raise HTTPException(422, "No API assigned: ask the administrator to give you access to an API first.")
+            raise HTTPException(422, "No project assigned: ask the administrator to give you access to a project first.")
         if len(mine) > 1:
-            raise HTTPException(422, "You have several APIs: say which one with the profile field.")
+            raise HTTPException(422, "You have several projects: say which one with the profile field.")
         profile = db.get(Profile, mine[0])
     return profile
 
 
 def _sample_id(db: Session, check_id: str) -> str | None:
     return db.scalar(select(TrainingSample.id).where(TrainingSample.check_id == check_id))
+
+
+def _public_url(url: str) -> bool:
+    """Every address the name stands for is a public one."""
+    try:
+        host = urlsplit(url).hostname
+        found = socket.getaddrinfo(host, None) if host else []
+        return bool(found) and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
+    except (OSError, ValueError):
+        return False
+
+
+def _stranger(db: Session, principal: Principal, prof: Profile) -> bool:
+    """The caller, or the owner of the project their key belongs to, signed up on their own."""
+    owner = db.get(User, prof.owner_id) if prof.owner_id else None
+    return signup.is_signed_up(principal.user) or signup.is_signed_up(owner)
 
 
 @router.post("", status_code=201)
@@ -85,12 +105,16 @@ def create_check(
     principal: Principal = Depends(require_key),
 ):
     prof = _profile_for(db, principal, profile)
+    need_role(db, principal, prof.id, "reviewer")
     with usage.metered(db, prof, _source(principal), 1, status=202 if mode == "async" else 201, actor=principal.user):
         _accepts(db, prof, [doc_type])
         content = read_upload(image)
         callback_url = (callback_url or "").strip() or None
         if callback_url and not callback_url.lower().startswith(("http://", "https://")):
             raise HTTPException(422, "callback_url must be an http(s) URL")
+        # strangers can sign up, so their callbacks must not reach into this network
+        if callback_url and not principal.is_admin and _stranger(db, principal, prof) and not _public_url(callback_url):
+            raise HTTPException(422, "callback_url must be an address on the public internet")
         try:
             check = svc.create_check(db, content=content, doc_type=doc_type, external_ref=external_ref,
                                      source=source, callback_url=callback_url, profile=prof)
@@ -122,6 +146,7 @@ def create_batch(
         raise HTTPException(422, "Send between 1 and 10 images.")
     types = list(doc_types) + [""] * (len(images) - len(doc_types))
     prof = _profile_for(db, principal, profile)
+    need_role(db, principal, prof.id, "reviewer")
     ref = (external_ref or "").strip()[:191] or f"person-{uuid.uuid4().hex[:8]}"
     created = []
     with usage.metered(db, prof, _source(principal), len(images), status=202, actor=principal.user):
@@ -212,15 +237,10 @@ def get_check_face(check_id: str, db: Session = Depends(get_db), principal: Prin
 @router.delete("/{check_id}")
 def delete_check(check_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     check = _get(db, check_id, principal)
-    path, crop = check.image_path, check.face_crop_path
-    db.execute(update(TrainingSample).where(TrainingSample.check_id == check_id).values(check_id=None))
-    db.delete(check)
-    db.commit()
-    # the file may be shared by another check with the same content
-    if not db.scalar(select(Check.id).where(Check.image_path == path)):
-        storage.absolute(path).unlink(missing_ok=True)
-    if crop and not db.scalar(select(Check.id).where(Check.face_crop_path == crop)):
-        storage.absolute(crop).unlink(missing_ok=True)
+    need_role(db, principal, check.profile_id, "owner")
+    ref, slug = check.external_ref, check.profile_slug
+    purge.delete_checks(db, [check])
+    audit.record(db, principal, "check deleted", check_id, {"project": slug, "reference": ref})
     return {"deleted": True}
 
 
@@ -233,6 +253,7 @@ def rerun_check(check_id: str, body: RerunIn, db: Session = Depends(get_db), pri
     """Run the engines and rules again on the stored image, in the background. The staff review is kept;
     a callback_url is told the new result."""
     check = _get(db, check_id, principal)
+    need_role(db, principal, check.profile_id, "reviewer")
     if check.status == "processing":
         raise HTTPException(409, "This check is still running.")
     allowed = profiles_svc.effective(db, db.get(Profile, check.profile_id) if check.profile_id else None).doc_types
@@ -259,12 +280,14 @@ class ReviewIn(BaseModel):
 @router.post("/{check_id}/review")
 def review_check(check_id: str, body: ReviewIn, db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
     check = _get(db, check_id, principal)
+    need_role(db, principal, check.profile_id, "reviewer")
     name = (principal.user.full_name or principal.user.username) if principal.user else body.reviewer
     try:
         sample = svc.review(db, check, label=body.label, doc_type=body.doc_type, fraud_type=body.fraud_type,
                             note=body.note, by=(name or "admin").strip() or "admin", train=principal.is_admin)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+    audit.record(db, principal, "check reviewed", check_id, {"project": check.profile_slug, "decision": body.label})
     return svc.serialize(check, sample.id if sample else None)
 
 

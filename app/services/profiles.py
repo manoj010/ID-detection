@@ -21,7 +21,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -100,32 +100,45 @@ def access_usernames(db: Session, profile: Profile) -> list[str]:
     return sorted(db.scalars(select(User.username).where(User.id.in_(ids))).all())
 
 
-def set_access(db: Session, profile: Profile, refs: list[str] | None) -> list[str]:
+def access_roles(db: Session, profile: Profile) -> dict[str, str]:
+    """{username: role} for the users given access."""
+    return dict(db.execute(select(User.username, ProfileAccess.role).join(ProfileAccess, ProfileAccess.user_id == User.id)
+                           .where(ProfileAccess.profile_id == profile.id)).all())
+
+
+def set_access(db: Session, profile: Profile, refs: list[str] | None, roles: dict[str, str] | None = None) -> list[str]:
     """Replace who has access to `profile`. Returns the assigned usernames."""
     users = resolve_users(db, refs)
+    bad = set((roles or {}).values()) - {"owner", "reviewer", "viewer"}
+    if bad:
+        raise ValueError("A role is owner, reviewer or viewer.")
+    had = dict(db.execute(select(ProfileAccess.user_id, ProfileAccess.role).where(ProfileAccess.profile_id == profile.id)).all())
     db.execute(delete(ProfileAccess).where(ProfileAccess.profile_id == profile.id))
     for u in users:
-        db.add(ProfileAccess(profile_id=profile.id, user_id=u.id))
+        db.add(ProfileAccess(profile_id=profile.id, user_id=u.id, role=(roles or {}).get(u.username) or had.get(u.id) or "owner"))
     profile.owner_id = users[0].id if users else None
     return [u.username for u in users]
 
 
+MAX_OWN_RULES = 50
+
+
 def add_profile_rule(db: Session, profile: Profile, data: dict, created_by: str | None = None) -> Rule:
-    """Create a field rule scoped to `profile` and enable it on that profile only."""
+    """Create a rule scoped to `profile` and switch it on for that profile only."""
     from app.services import instructions
 
-    cleaned = instructions.clean({**data, "kind": "field"})
+    own = db.scalar(select(func.count()).select_from(Rule).where(Rule.profile_id == profile.id))
+    if own >= MAX_OWN_RULES:  # each one costs time on every check
+        raise ValueError(f"A project can have at most {MAX_OWN_RULES} rules of its own.")
+    cleaned = instructions.clean({**data, "kind": data.get("kind") or "field"})
     cleaned.pop("created_by", None)
     cleaned.pop("enabled", None)
     cleaned.pop("profile_id", None)
     rule = Rule(**cleaned, enabled=False, profile_id=profile.id, created_by=created_by)
     db.add(rule)
     db.flush()
-    ov = dict(profile.overrides or {})
-    rules_ov = dict(ov.get("rules") or {})
-    rules_ov[rule.id] = {"enabled": True}
-    ov["rules"] = rules_ov
-    profile.overrides = ov
+    profile.overrides = {**(profile.overrides or {}),
+                         "rules": {**((profile.overrides or {}).get("rules") or {}), rule.id: {"enabled": True}}}
     return rule
 
 
@@ -133,7 +146,7 @@ def remove_profile_rule(db: Session, profile: Profile, rule_id: str) -> None:
     """Delete a rule scoped to `profile`. Raises ValueError if not found or global."""
     rule = db.get(Rule, rule_id)
     if rule is None or rule.profile_id != profile.id:
-        raise ValueError("Rule not found on this API.")
+        raise ValueError("Rule not found on this project.")
     ov = dict(profile.overrides or {})
     rules_ov = dict(ov.get("rules") or {})
     if rule.id in rules_ov:
@@ -236,7 +249,7 @@ def _number(value, name: str, lo: float, hi: float) -> float:
 def validate(db: Session, overrides: dict | None) -> dict:
     """The overrides, checked and tidied. Raises ValueError with a message for the user."""
     from app.services.checks import DOC_TYPES, normalize_doc_type
-    from app.services.instructions import SEVERITIES
+    from app.services.instructions import SEVERITIES, check_pattern
 
     ov = overrides or {}
     if not isinstance(ov, dict):
@@ -281,9 +294,9 @@ def validate(db: Session, overrides: dict | None) -> dict:
                     raise ValueError(f"Rule '{key}': the minimum age must be a whole number from 1 to 120.")
             elif rule.op in ("matches", "not_matches"):
                 try:
-                    re.compile(pattern)
-                except re.error as exc:
-                    raise ValueError(f"Rule '{key}': not a valid pattern ({exc}).")
+                    check_pattern(pattern)
+                except ValueError as exc:
+                    raise ValueError(f"Rule '{key}': {exc}")
             elif rule.op == "min_length" and not pattern.isdigit():
                 raise ValueError(f"Rule '{key}': the minimum length must be a whole number.")
             elif rule.pattern is None and rule.op not in ("min_age_at_issue",):
@@ -360,20 +373,20 @@ def describe(db: Session, profile: Profile) -> dict:
     rules = []
     q = (
         select(Rule)
-        .where(Rule.kind == "field", or_(Rule.profile_id.is_(None), Rule.profile_id == profile.id))
+        .where(or_(Rule.profile_id.is_(None), Rule.profile_id == profile.id))
         .order_by(Rule.created_at, Rule.name)
     )
     for r in db.scalars(q).all():
         o = (ov.get("rules") or {}).get(r.builtin_key or r.id, {})
         rules.append({"key": r.builtin_key or r.id, "id": r.id, "name": r.name, "op": r.op, "field": r.field,
-                      "doc_type": r.doc_type, "text": r.text, "own_to_api": r.profile_id == profile.id,
+                      "doc_type": r.doc_type, "text": r.text, "own_to_api": r.profile_id == profile.id, "created_by": r.created_by, "kind": r.kind,
                       "default_enabled": r.enabled, "enabled": o.get("enabled", r.enabled),
                       "default_pattern": r.pattern, "pattern": o.get("pattern", r.pattern),
                       "default_severity": r.severity, "severity": o.get("severity", r.severity),
                       "overridden": bool(o)})
     return {
         "slug": profile.slug, "name": profile.name, "is_default": profile.is_default,
-        "access_users": access_usernames(db, profile),
+        "access_users": access_usernames(db, profile), "access_roles": access_roles(db, profile),
         "confidence": conf, "face": face, "rules": rules,
         "doc_types": {"all": DOC_TYPES, "allowed": eff.doc_types},
         "ocr_enabled": {"default": base.ocr_enabled, "value": eff.settings.ocr_enabled, "overridden": "ocr_enabled" in ov},

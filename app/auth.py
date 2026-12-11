@@ -56,6 +56,25 @@ def can_see(db: Session, principal: Principal, profile_id: str | None) -> bool:
     return ids is None or profile_id in ids
 
 
+ROLES = ("viewer", "reviewer", "owner")  # each can do what the ones before it can
+
+
+def role_in(db: Session, principal: Principal, profile_id: str | None) -> str:
+    """A signed-in user's role in a project. The superadmin and keys are not limited by roles."""
+    if principal.is_admin or principal.profile is not None:
+        return "owner"
+    row = db.get(ProfileAccess, (profile_id, principal.user.id)) if profile_id else None
+    if row is not None:
+        return row.role
+    owner = db.scalar(select(Profile.owner_id).where(Profile.id == profile_id))
+    return "owner" if owner == principal.user.id else "viewer"
+
+
+def need_role(db: Session, principal: Principal, profile_id: str | None, role: str) -> None:
+    if ROLES.index(role_in(db, principal, profile_id)) < ROLES.index(role):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role in this project does not allow this. It needs {role} access.")
+
+
 def require_key(request: Request, x_api_key: str | None = Header(default=None), idv_session: str | None = Cookie(default=None),
                 db: Session = Depends(get_db)) -> Principal:
     profile = profiles.resolve_key(db, x_api_key)  # a profile's key always means that profile

@@ -19,5 +19,7 @@ insightface>=2.1
 onnxruntime>=1.18
 # QR code on the back of the National ID
 zxing-cpp>=2.2
+# User-written rule patterns, run with a time limit
+regex>=2024.4.16
 # Database migrations
 alembic>=1.13

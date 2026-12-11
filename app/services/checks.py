@@ -179,6 +179,8 @@ def step_result(name: str, out, ms: int, check: Check) -> dict:
     result: dict = {"step": name, "ms": ms}
     if name in ("docshield", "docuguard"):
         result["verdict"] = (out or {}).get("verdict") or "failed"
+        if name == "docshield":  # the words it read, so the screen can show them while the rest still runs
+            result["fields"] = {k: v for k, v in ((out or {}).get("fields") or {}).items() if v}
     elif name == "face":
         face = out[0] if out else {}
         result["status"] = face.get("status", "unavailable")
@@ -218,7 +220,7 @@ def process_check(db: Session, check: Check) -> Check:
             hint = type_info["type"]
     source = "given" if check.doc_type_hint else (type_info or {}).get("source", "unknown")
     photo_only = hint in faces.PHOTO_ONLY_TYPES  # a selfie or passport-size photo: only the face is checked
-    prompt_rules = instructions.prompt_instructions(db, hint)
+    prompt_rules = instructions.prompt_instructions(db, hint, eff.rules)
     field_tests = instructions.active_rules(db, hint, "field", eff.rules)
 
     def timed(name, fn, *args):
@@ -300,7 +302,12 @@ def process_check(db: Session, check: Check) -> Check:
         notes.append("fields_from_text_reader_only")
     field_result = field_rules.check(fields, hint) if fields is not None else None
     if field_result:
-        field_result["issues"] += instructions.check_fields(field_tests, fields)
+        field_result["applied"] = []  # every rule that was tried, so a result can name what passed too
+        for rule in field_tests:
+            found = instructions.check_fields([rule], fields)
+            field_result["issues"] += found
+            field_result["applied"].append({"name": rule.name, "ok": not found, "severity": rule.severity,
+                                            "own": bool(rule.profile_id)})
     rules = {
         "duplicates": duplicates.find(db, phash=check.phash, sha256=check.image_sha256, external_ref=ref,
                                       max_distance=settings.duplicate_max_distance, exclude_id=check.id,

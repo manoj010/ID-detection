@@ -58,6 +58,9 @@ B.S. date that differs from the A.D. one fails.
 | `bs_ad_match` | the B.S. and A.D. forms of a date (`date_of_birth` or `issue_date`) are not the same day |
 | `min_age_at_issue` | the holder was younger than `pattern` years (default 16) on the issue date |
 
+A regular expression is at most 255 characters. One that takes over 0.25 s on a document is not tested, and the
+check goes to a person.
+
 `doc_type` limits a rule to one type; `citizenship` covers `citizenship_front` and `_back`; empty = all.
 
 ## API

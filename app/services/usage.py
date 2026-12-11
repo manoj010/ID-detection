@@ -6,6 +6,8 @@ A month is a calendar month in Nepal (UTC+5:45); the database keeps UTC.
 from __future__ import annotations
 
 import threading
+import time
+from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -13,10 +15,27 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import ApiRequest, Plan, Profile, User, utcnow
 
 NEPAL = timedelta(hours=5, minutes=45)
 _lock = threading.Lock()  # one process: stops parallel requests all passing the same last unit
+_recent: dict[str, deque] = {}  # account id -> when each document of the last minute was sent
+
+
+def _too_fast(owner_id: str, units: int) -> str | None:
+    """Call under _lock. Counts the documents when it lets them through."""
+    limit = get_settings().checks_per_minute
+    if limit <= 0:
+        return None
+    now = time.monotonic()
+    sent = _recent.setdefault(owner_id, deque())
+    while sent and now - sent[0] >= 60:
+        sent.popleft()
+    if sent and len(sent) + units > limit:  # a batch bigger than the limit still goes through on its own
+        return f"Too many checks at once: at most {limit} a minute. Try again shortly."
+    sent.extend([now] * units)
+    return None
 
 
 def month_start(now: datetime | None = None) -> datetime:
@@ -58,6 +77,9 @@ def metered(db: Session, profile: Profile, source: str, units: int, status: int 
         else:
             owner = db.get(User, profile.owner_id) if profile.owner_id else None
         refused = _refusal(db, owner, units) if owner else None
+        if owner and not refused and not (actor is not None and actor.role == "superadmin"):
+            if message := _too_fast(owner.id, units):
+                refused = 429, message
         row = ApiRequest(owner_id=owner.id if owner else profile.owner_id, profile_id=profile.id,
                          profile_slug=profile.slug, source=source,
                          units=0 if refused else units, status_code=refused[0] if refused else status,

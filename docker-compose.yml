@@ -56,6 +56,16 @@ services:
       FACE_ENABLED: ${FACE_ENABLED:-true}
       # InsightFace models: ./storage/insightface on the host (filled by the model pack install; downloaded on first use if empty)
       FACE_MODELS_DIR: /data/insightface
+      # Rate limit and automatic deletion of old checks (also under Settings)
+      CHECKS_PER_MINUTE: ${CHECKS_PER_MINUTE:-20}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      RETENTION_DAYS: ${RETENTION_DAYS:-0}
       # Background checks (mode=async) and signed result callbacks
       CHECK_WORKERS: ${CHECK_WORKERS:-2}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
@@ -77,6 +87,39 @@ services:
       start_period: 60s
       retries: 3
     restart: unless-stopped
+
+  # Optional daily copy of the database and images into ./backups:   docker compose --profile backup up -d
+  backup:
+    image: mysql:8.4
+    profiles: ["backup"]
+    entrypoint: ["bash", "/scripts/backup.sh"]
+    environment:
+      MYSQL_PWD: ${MYSQL_PASSWORD:-id_verify_db_pw}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - storage-data:/data/storage:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./scripts:/scripts:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # docker compose stop api && docker compose run --rm restore <folder in ./backups> && docker compose start api
+  restore:
+    image: mysql:8.4
+    profiles: ["restore"]
+    entrypoint: ["bash", "/scripts/restore.sh"]
+    environment:
+      MYSQL_PWD: ${MYSQL_PASSWORD:-id_verify_db_pw}
+    volumes:
+      - storage-data:/data/storage
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./scripts:/scripts:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
 
 volumes:
   mysql-data:

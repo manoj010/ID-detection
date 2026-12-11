@@ -43,9 +43,42 @@ docker compose logs api | grep "generated key"
 API calls send it as the `X-API-Key` header.
 
 **Sign in to the UI** (`http://<machine>:8100`). A new database has one account,
-`superadmin` / `superadmin`. This repository is public, so change that password
-under **My account** before anyone else can reach the machine. Other accounts,
+`superadmin@example.com` / `password`. The server asks for a new password at the first
+sign-in; do that before anyone else can reach the machine. Other accounts,
 plans and APIs are in [ACCOUNTS.md](ACCOUNTS.md).
+
+## HTTPS
+
+Without it, passwords and identity documents cross the network unencrypted. Caddy runs in front of the API:
+
+```
+DOMAIN=verify.example.com docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+```
+
+(PowerShell: `$env:DOMAIN="verify.example.com"` first. Or put `DOMAIN=` in `.env`.) A real domain pointing at the
+machine, with ports 80 and 443 open, gets a free certificate by itself. `DOMAIN=localhost` or an IP address
+gets one from Caddy's own authority, which browsers warn about. Port 8100 then answers only on the machine
+itself. Needs Docker Compose 2.24 or newer. Keep using both `-f` files for later commands.
+
+## Backups
+
+```
+docker compose --profile backup up -d
+```
+
+copies the database and the stored images into `./backups/<date-time>/` at once and then every 24 hours,
+keeping 7 days (`BACKUP_EVERY_HOURS`, `BACKUP_KEEP_DAYS`). The copies contain identity documents and are not
+encrypted: protect that folder, and copy it to another machine, or one disk failure takes both.
+
+To go back to a copy (everything made after it is lost):
+
+```
+docker compose stop api
+docker compose run --rm restore 20261211-020000
+docker compose start api
+```
+
+The `.env` file and the model files are not in the backup.
 
 **Useful commands**
 

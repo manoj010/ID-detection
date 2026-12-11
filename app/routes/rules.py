@@ -7,9 +7,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import Principal, require_key
 from app.db import get_db
 from app.engines.docshield import _user_prompt
 from app.models import ConfidenceRule, Rule
+from app.services import audit
 from app.services import confidence as conf_svc
 from app.services import instructions as svc
 from app.services.checks import DOC_TYPES, normalize_doc_type
@@ -95,13 +97,14 @@ def list_confidence(db: Session = Depends(get_db)):
 
 
 @router.put("/confidence/{module}")
-def set_confidence(module: str, body: ConfidenceIn, db: Session = Depends(get_db)):
+def set_confidence(module: str, body: ConfidenceIn, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     if module not in conf_svc.MODULES:
         raise HTTPException(404, f"Unknown module. Use one of: {', '.join(conf_svc.MODULES)}")
     row = db.get(ConfidenceRule, module) or ConfidenceRule(module=module)
     row.min_confidence, row.enabled, row.updated_by = body.min_confidence, body.enabled, body.updated_by
     db.add(row)
     db.commit()
+    audit.record(db, principal, "confidence bar changed", module, {"min": row.min_confidence, "enabled": row.enabled})
     return _conf_out(row)
 
 
@@ -121,22 +124,25 @@ def try_rules(body: TryIn, db: Session = Depends(get_db)):
 
 
 @router.post("/reset-defaults")
-def reset_defaults(db: Session = Depends(get_db)):
+def reset_defaults(db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     """Put every default rule back as shipped (text, on/off, severity). Your own rules are not touched."""
-    return {"reset": svc.seed_defaults(db, reset=True)}
+    count = svc.seed_defaults(db, reset=True)
+    audit.record(db, principal, "default rules reset")
+    return {"reset": count}
 
 
 @router.post("", status_code=201)
-def create_rule(body: RuleIn, db: Session = Depends(get_db)):
+def create_rule(body: RuleIn, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     data = _clean(body.model_dump())
     rule = Rule(**data)
     db.add(rule)
     db.commit()
+    audit.record(db, principal, "rule added", rule.name, {"text": rule.text, "pattern": rule.pattern})
     return svc.serialize(rule)
 
 
 @router.patch("/{rule_id}")
-def update_rule(rule_id: str, body: RulePatch, db: Session = Depends(get_db)):
+def update_rule(rule_id: str, body: RulePatch, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     rule = _get(db, rule_id)
     merged = {**svc.serialize(rule), **body.model_dump(exclude_unset=True)}
     data = _clean(merged)
@@ -144,13 +150,16 @@ def update_rule(rule_id: str, body: RulePatch, db: Session = Depends(get_db)):
         setattr(rule, k, data[k])
     rule.enabled = merged["enabled"]
     db.commit()
+    audit.record(db, principal, "rule changed", rule.name, body.model_dump(exclude_unset=True))
     return svc.serialize(rule)
 
 
 @router.delete("/{rule_id}", status_code=204)
-def delete_rule(rule_id: str, db: Session = Depends(get_db)):
+def delete_rule(rule_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     rule = _get(db, rule_id)
     if rule.builtin_key:
         raise HTTPException(409, "A default rule cannot be deleted; switch it off instead.")
+    name = rule.name
     db.delete(rule)
     db.commit()
+    audit.record(db, principal, "rule deleted", name)

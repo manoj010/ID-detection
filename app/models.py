@@ -253,6 +253,7 @@ class ProfileAccess(Base):
 
     profile_id: Mapped[str] = mapped_column(String(32), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(8), default="owner", server_default="owner")  # owner | reviewer | viewer
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -266,6 +267,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(16), default="user")  # superadmin | user
     full_name: Mapped[str | None] = mapped_column(String(191))
+    company: Mapped[str | None] = mapped_column(String(191))  # these three: from sign-up
+    phone: Mapped[str | None] = mapped_column(String(32))
+    industry: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     # The plan as it was when assigned (editing a plan never changes existing users). None = no limit.
     plan_id: Mapped[str | None] = mapped_column(String(32))
@@ -274,6 +278,7 @@ class User(Base):
     max_apis: Mapped[int | None] = mapped_column(Integer)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    verify_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # email not confirmed yet
 
 
 class Plan(Base):
@@ -311,4 +316,29 @@ class UserSession(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AuditEvent(Base):
+    """One change someone made (app/services/audit.py)."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String(191))
+    action: Mapped[str] = mapped_column(String(64))
+    target: Mapped[str] = mapped_column(String(191), default="")
+    detail: Mapped[dict | None] = mapped_column(JSON)
+    address: Mapped[str | None] = mapped_column(String(64))
+
+
+class EmailToken(Base):
+    """A one-use link sent by email: confirm the address, or reset the password."""
+
+    __tablename__ = "email_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # verify | reset
     expires_at: Mapped[datetime] = mapped_column(DateTime)

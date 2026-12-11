@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232f5bea%27/%3E%3Cpath d=%27M9 17l5 5 9-11%27 fill=%27none%27 stroke=%27white%27 stroke-width=%273.5%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E" />
   <meta name="color-scheme" content="light dark" />
   <script>
-    if (localStorage.getItem('id-verify-theme') === 'dark') {
+    if (localStorage.getItem('id-verify-theme') !== 'light') { // dark unless someone chose light
       document.documentElement.dataset.theme = 'dark';
     }
   </script>
@@ -41,18 +41,35 @@
         <h1 id="login-title">Sign in to ID Verify</h1>
         <p class="muted">Pick up the checks waiting for you.</p>
         <p class="login-error" id="login-msg" role="alert" hidden></p>
-        <div id="signup-name" hidden><label for="signup-full">Your name</label>
-          <div class="field"><input id="signup-full" name="full_name" autocomplete="name" /></div></div>
+        <fieldset class="signup-only" hidden disabled>
+          <label for="signup-full">Your name</label>
+          <div class="field"><input id="signup-full" name="full_name" autocomplete="name" required /></div>
+          <label for="signup-company">Company</label>
+          <div class="field"><input id="signup-company" name="company" autocomplete="organization" required /></div>
+          <label for="signup-phone">Phone, with country code</label>
+          <div class="field"><input id="signup-phone" name="phone" type="tel" autocomplete="tel" placeholder="+977 9800000000" required /></div>
+          <label for="signup-industry">Industry</label>
+          <div class="field"><select id="signup-industry" name="industry" required><option value="">Choose one</option></select></div>
+        </fieldset>
+        <fieldset class="email-part">
         <label for="login-user">Email</label>
         <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><input id="login-user" name="username" autocomplete="username" placeholder="name@example.com" required /></div>
+        </fieldset>
+        <fieldset class="password-part">
         <label for="login-pass">Password</label>
         <div class="field"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
           <button type="button" class="peek" id="peek" aria-label="Show password"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
         <p class="caps" id="caps" hidden>Caps Lock is on</p>
+        </fieldset>
+        <fieldset class="signup-only" hidden disabled>
+          <label for="signup-confirm">Confirm password</label>
+          <div class="field"><input id="signup-confirm" name="password_confirmation" type="password" autocomplete="new-password" required /></div>
+        </fieldset>
         <label class="remember"><input type="checkbox" name="remember" /> Keep me signed in on this device</label>
         <button type="submit" class="signin-btn">Sign in <span aria-hidden="true">→</span></button>
+        <button type="button" class="link" id="forgot-switch" hidden>Forgot your password?</button>
         <button type="button" class="link" id="signup-switch" hidden>Create an account</button>
-        <p class="signin-foot"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Accounts are added by your superadmin</p>
+        <p class="signin-foot"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> <span id="signin-note">Accounts are added by your superadmin</span></p>
       </form>
     </div>
   </div>
@@ -95,7 +112,7 @@
       </div>
       <div data-group="setup" data-title="Setup" hidden>
         <button type="button" data-tab="rules" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Rules</span></button>
-        <button type="button" data-tab="profiles"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span id="nav-profiles-label">APIs</span></button>
+        <button type="button" data-tab="profiles"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span id="nav-profiles-label">Projects</span></button>
         <button type="button" data-tab="templates" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span>Templates</span></button>
       </div>
       <div data-group="ai" data-title="Models" hidden>
@@ -106,6 +123,7 @@
         <button type="button" data-tab="settings" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>Settings</span></button>
         <button type="button" data-tab="users" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Users</span></button>
         <button type="button" data-tab="plans" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Plans</span></button>
+        <button type="button" data-tab="activity" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Activity</span></button>
         <button type="button" data-tab="account"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>My account</span></button>
       </div>
       </nav>
@@ -118,10 +136,10 @@
     <p class="warn-note" id="default-password" hidden>You are using the default password. Anyone who can reach this server can guess it:
       change it under <b>My account</b>.</p>
     <section id="tab-dashboard" class="tab active">
-      <div class="page-head"><div><h1>Dashboard</h1><p>What your APIs have been doing.</p></div></div>
+      <div class="page-head"><div><h1>Dashboard</h1><p>What your projects have been doing.</p></div></div>
       <form id="dash-filter" class="card row-form">
         <label>Period <select id="dash-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
-        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+        <label>Project <select name="profile"><option value="">All projects</option></select></label>
       </form>
       <div id="dash-body"></div>
     </section>
@@ -132,7 +150,7 @@
       <form id="results-filter" class="card row-form">
         <label>From <input type="date" name="start" /></label>
         <label>To <input type="date" name="end" /></label>
-        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+        <label>Project <select name="profile"><option value="">All projects</option></select></label>
         <label>Result <select name="verdict"><option value="">All</option><option value="likely_real">Likely real</option><option value="suspected_fake">Suspected fake</option><option value="inconclusive">Inconclusive</option></select></label>
         <label>Flagged <select name="flagged"><option value="">All</option><option value="true">Flagged only</option><option value="false">Not flagged</option></select></label>
       </form>
@@ -145,7 +163,7 @@
       <form id="report-filter" class="card row-form">
         <label>From <input type="date" name="start" /></label>
         <label>To <input type="date" name="end" /></label>
-        <label>API <select name="profile"><option value="">All APIs</option></select></label>
+        <label>Project <select name="profile"><option value="">All projects</option></select></label>
       </form>
       <div id="report-body"></div>
     </section>
@@ -160,7 +178,7 @@
           <h2 id="plan-title">Add plan</h2>
           <label>Name <input name="name" required autocomplete="off" placeholder="Starter" /></label>
           <label>Checks a month (empty = no limit) <input type="number" name="monthly_checks" min="0" /></label>
-          <label>APIs (empty = no limit) <input type="number" name="max_apis" min="0" /></label>
+          <label>Projects (empty = no limit) <input type="number" name="max_apis" min="0" /></label>
           <label>Ends after this many days (empty = never) <input type="number" name="trial_days" min="1" max="3650" /></label>
           <p class="err" id="plan-msg" role="alert"></p>
           <div class="row-form"><button type="submit">Save plan</button><button type="button" class="secondary" id="plan-cancel">Cancel</button></div>
@@ -171,7 +189,7 @@
     <!-- CHECK -->
     <section id="tab-check" class="tab">
       <div class="page-head"><div><h1>Check documents</h1><p>Upload one document or several. Each one is read, inspected for editing and compared with your rules.</p></div></div>
-      <p class="warn-note" id="check-no-api" hidden>You do not have access to any API yet. Ask your superadmin to assign you an API before running verification.</p>
+      <p class="warn-note" id="check-no-api" hidden>You do not have access to any project yet. Ask your superadmin to assign you a project before running verification.</p>
       <form id="check-form" class="card">
         <label class="dropzone" id="dropzone" for="check-files">
           <input type="file" id="check-files" class="sr-only" accept="image/jpeg,image/png,image/webp" multiple />
@@ -183,10 +201,11 @@
         <div id="check-files-list" class="picked"></div>
         <div class="row-form">
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
-          <label id="check-profile-label">API <select id="check-profile" required></select></label>
+          <label id="check-profile-label">Project <select id="check-profile" required></select></label>
           <button type="submit" class="btn-lg">Run check</button>
         </div>
       </form>
+      <div id="check-rules"></div>
       <div id="check-result"></div>
     </section>
 
@@ -201,14 +220,15 @@
           <option value="approval" data-admin>Users' reviews to approve</option>
           <option value="all">All</option>
         </select></label>
-        <label id="review-profile-label" hidden>API <select id="review-profile"></select></label>
+        <label id="review-profile-label" hidden>Project <select id="review-profile"></select></label>
         <label>Reviewer name <input id="reviewer-name" placeholder="shown on the decision" /></label>
         <button id="review-refresh" type="button">Refresh</button>
       </div>
-      <div class="split">
-        <ul id="review-list" class="list"></ul>
-        <div id="review-detail"><p class="muted">Pick a check on the left.</p></div>
-      </div>
+      <ul id="review-list" class="list"></ul>
+      <dialog id="review-dialog" class="detail-dialog" aria-label="Check details">
+        <button type="button" class="secondary detail-close">✕ Close</button>
+        <div id="review-detail"></div>
+      </dialog>
     </section>
 
     <!-- CUSTOMERS: one customer's documents side by side -->
@@ -218,10 +238,11 @@
         <label>Find customer (external ref) <input id="customer-q" placeholder="part of the ref" /></label>
         <button id="customer-refresh" type="button">Search</button>
       </div>
-      <div class="split">
-        <ul id="customer-list" class="list"></ul>
-        <div id="customer-detail"><p class="muted">Pick a customer on the left.</p></div>
-      </div>
+      <ul id="customer-list" class="list"></ul>
+      <dialog id="customer-dialog" class="detail-dialog" aria-label="Customer details">
+        <button type="button" class="secondary detail-close">✕ Close</button>
+        <div id="customer-detail"></div>
+      </dialog>
     </section>
 
     <!-- RULES: what DocShield is told, and tests on the fields it reads -->
@@ -252,7 +273,7 @@
 
     <!-- PROFILES: one set of settings per use case (kyc, insurance...) -->
     <section id="tab-templates" class="tab">
-      <div class="page-head"><div><h1>Templates</h1><p>Starting points users pick when they create an API. Each API gets its own copy, so a change here only affects APIs made afterwards.</p></div></div>
+      <div class="page-head"><div><h1>Templates</h1><p>Starting points users pick when they create a project. Each project gets its own copy, so a change here only affects projects made afterwards.</p></div></div>
       <form id="template-new" class="card row-form">
         <label>Name <input name="name" required placeholder="Banking" /></label>
         <label>Short id (slug) <input name="slug" placeholder="banking (from the name if empty)" /></label>
@@ -267,13 +288,13 @@
     </section>
 
     <section id="tab-profiles" class="tab">
-      <div class="page-head"><div><h1 id="profiles-title">APIs</h1><p id="profiles-subtitle">One API per use case, such as KYC or insurance, each with its own keys and settings. Anything it does not change follows the platform defaults.</p></div>
-        <button type="button" id="profile-add" data-admin hidden>+ Create API</button></div>
+      <div class="page-head"><div><h1 id="profiles-title">Projects</h1><p id="profiles-subtitle">One project per use case, such as KYC or insurance, each with its own keys and settings. Anything it does not change follows the platform defaults.</p></div>
+        <button type="button" id="profile-add" data-admin hidden>+ Create project</button></div>
       <form id="profile-new" class="card row-form" hidden>
         <label>Name <input name="name" required placeholder="KYC" /></label>
         <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
         <label>Start from <select name="preset" id="profile-preset"><option value="">Nothing (the defaults)</option></select></label>
-        <button type="submit">Create API</button>
+        <button type="submit">Create project</button>
         <span id="profile-new-msg" class="muted"></span>
       </form>
       <div id="profiles-admin" hidden>
@@ -285,11 +306,11 @@
       </div>
       <div id="profiles-split" class="split">
         <ul id="profile-list" class="list"></ul>
-        <div id="profile-detail"><p class="muted">Pick an API on the left.</p></div>
+        <div id="profile-detail"><p class="muted">Pick a project on the left.</p></div>
       </div>
       <dialog id="profile-dialog">
         <form id="profile-modal-new">
-          <h2>Create API</h2>
+          <h2>Create project</h2>
           <label>Name <input name="name" required placeholder="KYC" /></label>
           <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
           <label>Start from <select name="preset" id="profile-modal-preset"><option value="">Nothing (the defaults)</option></select></label>
@@ -298,7 +319,7 @@
             <div id="profile-modal-users" class="row-form" style="gap:8px 14px"></div>
           </div>
           <p class="err" id="profile-modal-msg" role="alert"></p>
-          <div class="row-form"><button type="submit">Create API</button><button type="button" class="secondary" id="profile-cancel">Cancel</button></div>
+          <div class="row-form"><button type="submit">Create project</button><button type="button" class="secondary" id="profile-cancel">Cancel</button></div>
         </form>
       </dialog>
     </section>
@@ -453,6 +474,14 @@
           <div class="row-form"><button type="submit">Create user</button><button type="button" class="secondary" id="user-cancel">Cancel</button></div>
         </form>
       </dialog>
+    </section>
+
+    <section id="tab-activity" class="tab">
+      <div class="page-head"><div><h1>Activity</h1><p>Who changed what, newest first. Entries cannot be edited or removed.</p></div></div>
+      <div class="card filter-bar"><label class="grow">Search <input id="activity-q" placeholder="Person, action or project…" /></label></div>
+      <p id="activity-msg" class="muted" role="status"></p>
+      <div id="activity-list"></div>
+      <button type="button" class="secondary" id="activity-more" hidden>Load more</button>
     </section>
 
     <!-- MODELS -->

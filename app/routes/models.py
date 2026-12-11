@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import Principal, require_key
 from app.db import get_db
 from app.engines import get_engines
 from app.models import TrainedModel
-from app.services import registry
+from app.services import audit, registry
 from app.services.checks import iso
 
 router = APIRouter(prefix="/v1/models", tags=["models"])
@@ -34,18 +35,20 @@ def _get(db: Session, model_id: str) -> TrainedModel:
 
 
 @router.post("/{model_id}/activate")
-def activate(model_id: str, db: Session = Depends(get_db)):
+def activate(model_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     m = _get(db, model_id)
     m.activation_note = "Activated by an admin."
     registry.activate(db, m)
     get_engines().docuguard.clear_cache()
+    audit.record(db, principal, "model activated", m.doc_slug or m.stage)
     return model_out(m)
 
 
 @router.post("/{model_id}/deactivate")
-def deactivate(model_id: str, db: Session = Depends(get_db)):
+def deactivate(model_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
     m = _get(db, model_id)
     m.activation_note = "Deactivated by an admin."
     registry.deactivate(db, m)
     get_engines().docuguard.clear_cache()
+    audit.record(db, principal, "model deactivated", m.doc_slug or m.stage)
     return model_out(m)

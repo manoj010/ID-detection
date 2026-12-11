@@ -2,7 +2,7 @@
 
 The super admin creates, configures, and assigns APIs (use cases such as KYC or insurance) to users;
 assigned users can use those APIs, manage keys, and add custom field rules for them. In the code and
-the HTTP API an "API" is still called a **profile**; only the UI says "API".
+the HTTP API an "API" is still called a **profile**; only the UI says "project".
 
 ## Who can do what
 
@@ -25,8 +25,9 @@ Slugs are unique across the platform. When a user picks one that is taken, their
 - **Templates** are copied when an API is made. Editing a template never changes existing APIs. Anything
   a template or API leaves unset still follows the global rules and settings.
 - **Accounts** follow LianInbox: the super admin creates users (password generated or typed, can be made
-  to change it on first sign-in), and there is public sign-up behind a switch that is **off by default**
-  (no email check or HTTPS yet).
+  to change it on first sign-in), and anyone can **sign up** (Settings > Accounts switches it off). As in
+  LianInbox: name, company, email, phone, industry and a password; a 7-day trial on the oldest plan (a "Free
+  trial" plan with 100 checks is made if there is none); a first project, which they own; no email check.
 - **Plans** hold the monthly check limit, the number of APIs and optional trial days. They are copied onto
   the user when assigned, so editing a plan never changes existing users. No payments for now.
 
@@ -45,8 +46,71 @@ Slugs are unique across the platform. When a user picks one that is taken, their
 
 Calls refused for a wrong or missing key are not logged: there is no account to log them under.
 
-## Before public sign-up is switched on
+## Guards
 
-- `callback_url` can point anywhere the server can reach (SSRF). Block private and loopback addresses.
-- One GPU and one queue: add a per-user rate limit.
-- Serve over HTTPS.
+- A `callback_url` from someone who signed up (or a key of their project) must resolve to a public address. The
+  name is checked when the check is sent, not again at delivery.
+- Callbacks are delivered on their own threads, so a receiver that is down does not hold up checks.
+- A project can have 50 rules of its own. A rule's regular expression is at most 255 characters and gets 0.25 s
+  per document; one that runs over is not tested and the check goes to a person.
+- Wrong passwords: 5 per name and 50 per address in 5 minutes.
+- On a server that listens beyond this computer, whoever signs in with the default password must change it first.
+- An account (or a project's key) may send 20 documents a minute (`CHECKS_PER_MINUTE`, 0 = no limit). The
+  superadmin is not limited. Over the limit the answer is 429 and nothing is counted against the plan.
+
+## Deleting data
+
+- Deleting a project with checks asks for its name and removes the checks, images, training copies, keys and
+  rules (API: `DELETE /v1/profiles/{slug}?with_checks=true`).
+- Deleting a user removes the projects only they are in, in the same way. A project others share stays and one
+  of them becomes its owner (API: `DELETE /v1/users/{id}?with_data=true`).
+- `RETENTION_DAYS` (Settings > Limits and old data) deletes checks older than that, once an hour. Training
+  copies approved by staff stay. Off by default.
+- Backups still hold deleted data until they are dropped (see DEPLOY.md). The request log and the activity log
+  keep names of projects and users.
+
+## Email
+
+With a mail server and this server's address set (Settings > Email, or `SMTP_*` and `PUBLIC_URL`):
+
+- someone who signs up must open the emailed link before they can sign in (valid 48 hours; signing in sends a
+  new one);
+- "Forgot your password?" emails a link valid for 1 hour.
+
+Without them, both are off and sign-up works at once. Accounts the superadmin creates are never asked to confirm.
+
+## Activity log
+
+**System > Activity** (superadmin, `GET /v1/audit`): sign-ins, failed sign-ins, and changes to projects, rules,
+keys, access, users, plans, templates, settings, models and data, with who and from which address. Passwords,
+keys, secrets and document text are not recorded. Entries are never edited or deleted by the app.
+
+## Not built
+
+- No per-minute limit on reading results, only on sending documents.
+- The Docker image runs as root.
+
+## Overview across projects
+
+A user's **Overview** section (Dashboard, Results, Reports) covers all of their projects together; each project's
+workspace shows its own.
+
+## Project workspace, rules and roles
+
+Each project has its own pages at `/projects/<slug>/...`: Overview, Verify, Checks, Review, Customers, Reports,
+Rules, API & keys. Users work only there; the superadmin also keeps the all-projects menus.
+
+| Role | Can |
+|---|---|
+| Owner | everything below, plus API keys, changing the project's rules and deleting checks |
+| Reviewer | run checks (and run them again) and save review decisions |
+| Viewer | look only |
+
+The superadmin picks the role next to each user. People assigned before roles existed are owners.
+API keys are not limited by roles.
+
+A project's **owner** can change everything on its Rules page: confidence bars, face matching, every rule
+(on or off, value, severity), accepted documents, the text reader and the callback secret, and can add or remove
+project rules. This includes making the checks looser, for that project only. Platform defaults, other projects,
+the project's name and who has access stay with the superadmin.
+

@@ -25,6 +25,7 @@ from app.models import Check
 log = logging.getLogger(__name__)
 
 _executor: ThreadPoolExecutor | None = None
+_callbacks: ThreadPoolExecutor | None = None  # apart, so a receiver that is down cannot hold up checks
 _futures: set[Future] = set()
 _ref_locks: dict[str, threading.Lock] = {}
 _guard = threading.Lock()
@@ -37,6 +38,20 @@ def _pool() -> ThreadPoolExecutor:
         if _executor is None:
             _executor = ThreadPoolExecutor(max_workers=get_settings().check_workers, thread_name_prefix="check")
         return _executor
+
+
+def _callback_pool() -> ThreadPoolExecutor:
+    global _callbacks
+    with _guard:
+        if _callbacks is None:
+            _callbacks = ThreadPoolExecutor(max_workers=4, thread_name_prefix="callback")
+        return _callbacks
+
+
+def _track(fut: Future) -> None:
+    with _guard:
+        _futures.add(fut)
+    fut.add_done_callback(lambda f: _futures.discard(f))
 
 
 def _lock_for(ref: str | None) -> threading.Lock:
@@ -55,10 +70,7 @@ def process_now(db, check: Check) -> Check:
 
 
 def submit(check_id: str) -> None:
-    fut = _pool().submit(_run, check_id)
-    with _guard:
-        _futures.add(fut)
-    fut.add_done_callback(lambda f: _futures.discard(f))
+    _track(_pool().submit(_run, check_id))
 
 
 def submit_many(check_ids: list[str]) -> None:
@@ -66,18 +78,12 @@ def submit_many(check_ids: list[str]) -> None:
     def run_all():
         for cid in check_ids:
             _run(cid)
-    fut = _pool().submit(run_all)
-    with _guard:
-        _futures.add(fut)
-    fut.add_done_callback(lambda f: _futures.discard(f))
+    _track(_pool().submit(run_all))
 
 
 def submit_callback(check_id: str) -> None:
     """Send the callback for an already finished (synchronous) check without blocking the request."""
-    fut = _pool().submit(_callback_only, check_id)
-    with _guard:
-        _futures.add(fut)
-    fut.add_done_callback(lambda f: _futures.discard(f))
+    _track(_callback_pool().submit(_callback_only, check_id))
 
 
 def _callback_only(check_id: str) -> None:
@@ -91,7 +97,7 @@ def _callback_only(check_id: str) -> None:
 
 
 def wait_idle(timeout: float = 30) -> None:
-    """Block until queued checks are done (tests, shutdown)."""
+    """Block until queued checks and callbacks are done (tests, shutdown)."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         with _guard:
@@ -102,11 +108,12 @@ def wait_idle(timeout: float = 30) -> None:
 
 
 def shutdown() -> None:
-    global _executor
+    global _executor, _callbacks
     with _guard:
-        ex, _executor = _executor, None
-    if ex:
-        ex.shutdown(wait=False, cancel_futures=True)
+        pools, _executor, _callbacks = (_executor, _callbacks), None, None
+    for ex in pools:
+        if ex:
+            ex.shutdown(wait=False, cancel_futures=True)
 
 
 def resume_unfinished() -> int:
@@ -121,7 +128,7 @@ def resume_unfinished() -> int:
 
 
 def _run(check_id: str) -> None:
-    from app.services.checks import PROGRESS, process_check, serialize
+    from app.services.checks import PROGRESS, process_check
 
     with session_factory()() as db:
         check = db.get(Check, check_id)
@@ -144,17 +151,16 @@ def _run(check_id: str) -> None:
                 db.rollback()
                 PROGRESS.pop(check_id, None)
                 check = db.get(Check, check_id)
+                if check is None:  # deleted while it ran
+                    return
                 check.status, check.verdict, check.flagged = "error", "inconclusive", True
                 check.flag_reasons = ["processing_failed"]
                 check.notes = [f"processing_error:{str(exc)[:200]}"]
                 db.commit()
-            url, payload, secret = check.callback_url, serialize(check), _secret_for(db, check)
+            url = check.callback_url
 
-    if url:  # outside the lock: a slow receiver must not hold up the customer's next check
-        status = send_callback(url, payload, secret=secret)
-        with session_factory()() as db:
-            db.get(Check, check_id).callback_status = status
-            db.commit()
+    if url:
+        submit_callback(check_id)
 
 
 def _secret_for(db, check) -> str | None:

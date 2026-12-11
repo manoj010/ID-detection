@@ -24,8 +24,20 @@ class Settings(BaseSettings):
 
     storage_dir: Path = ROOT / "storage"
     builtin_models_dir: Path = ROOT / "models"
-    signup_enabled: bool = False
+    signup_enabled: bool = True  # anyone can make an account; switch off under Settings
     max_upload_mb: int = 10
+    # Documents one account (or a project's key) may send per minute, so nobody fills the queue. 0 = no limit
+    checks_per_minute: int = 20
+    retention_days: int = 0  # checks older than this are deleted with their images. 0 = keep them
+
+    # Email (confirming a new address, forgotten passwords). Off until smtp_host and public_url are set.
+    public_url: str = ""  # how people reach this server, e.g. https://verify.example.com
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_security: str = "starttls"  # starttls | ssl | none
 
     # Background checks (POST /v1/checks mode=async): parallel workers, and the key used to sign
     # callbacks (X-IDVerify-Signature: sha256=HMAC of the body). Empty secret = API_KEY.

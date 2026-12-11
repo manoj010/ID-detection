@@ -1,0 +1,27 @@
+# HTTPS in front of the api. Needs Docker Compose 2.24 or newer.
+#   DOMAIN=verify.example.com docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+# A real domain pointing at this machine gets a free certificate by itself (ports 80 and 443 open).
+# DOMAIN=localhost or an IP address gets one from Caddy's own authority, which browsers warn about.
+services:
+  api:
+    # plain HTTP only from this machine; everyone else comes through Caddy
+    ports: !override
+      - "127.0.0.1:${PORT:-8100}:8100"
+    environment:
+      # believe Caddy about who is calling (only Caddy and this machine can reach the api)
+      FORWARDED_ALLOW_IPS: "*"
+
+  caddy:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN to the name or address people open} --to api:8100
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data  # certificates
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

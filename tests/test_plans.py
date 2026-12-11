@@ -1,6 +1,6 @@
 """Plans, limits, the request log, forced password change and sign-up."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -87,15 +87,47 @@ def test_a_made_password_must_be_changed_first(admin):
     assert admin.get("/v1/checks").status_code == 200
 
 
-def test_sign_up_is_off_until_switched_on_and_needs_a_plan(admin, monkeypatch):
-    body = {"username": "newbie", "password": PASSWORD}
-    assert admin.get("/v1/auth/config").json() == {"signup_enabled": False}
-    assert admin.post("/v1/auth/signup", json=body).status_code == 403
-    monkeypatch.setattr(get_settings(), "signup_enabled", True)
-    assert admin.post("/v1/auth/signup", json=body).status_code == 403  # no plan yet
-    admin.post("/v1/plans", json={"name": "Free", "monthly_checks": 5, "max_apis": 1})
+SIGNUP = {"username": "new@example.com", "password": PASSWORD, "password_confirmation": PASSWORD, "full_name": "New Person",
+          "company": "Himal Insurance", "phone": "+977 9800000000", "industry": "Insurance"}
+
+
+def test_sign_up_starts_a_trial_with_a_project_of_its_own(admin):
     admin.cookies.clear()
-    made = admin.post("/v1/auth/signup", json=body)
-    assert made.status_code == 201 and made.json()["user"]["monthly_checks"] == 5
-    assert made.json()["user"]["role"] == "user"
+    config = admin.get("/v1/auth/config").json()
+    assert config["signup_enabled"] and "Insurance" in config["industries"]
+    made = admin.post("/v1/auth/signup", json=SIGNUP)
+    assert made.status_code == 201, made.text
+    user = made.json()["user"]
+    assert (user["role"], user["company"], user["plan"], user["monthly_checks"]) == ("user", "Himal Insurance", "Free trial", 100)
+    assert 6 <= (datetime.fromisoformat(user["expires_at"].rstrip("Z")) - utcnow()).days <= 7
+    projects = admin.get("/v1/profiles").json()["items"]
+    assert [(p["name"], p["role"]) for p in projects] == [("Himal Insurance", "owner")]
+    assert upload_check(admin).status_code == 201
     assert admin.get("/v1/plans").status_code == 403
+
+
+@pytest.mark.parametrize("change", [{"username": "not-an-email"}, {"password_confirmation": "different-123"},
+                                    {"phone": "call me"}, {"industry": "Piracy"}, {"company": " "}])
+def test_sign_up_checks_every_answer(admin, change):
+    admin.cookies.clear()
+    assert admin.post("/v1/auth/signup", json={**SIGNUP, **change}).status_code == 422
+    assert admin.post("/v1/auth/signup", json=SIGNUP).status_code == 201  # nothing was left half made
+
+
+def test_sign_up_takes_the_oldest_plan_for_a_week_and_can_be_switched_off(admin, monkeypatch):
+    admin.post("/v1/plans", json={"name": "Starter", "monthly_checks": 5, "trial_days": 30})
+    admin.cookies.clear()
+    user = admin.post("/v1/auth/signup", json=SIGNUP).json()["user"]
+    assert user["monthly_checks"] == 5
+    assert (datetime.fromisoformat(user["expires_at"].rstrip("Z")) - utcnow()).days <= 7
+    admin.cookies.clear()
+    monkeypatch.setattr(get_settings(), "signup_enabled", False)
+    assert admin.post("/v1/auth/signup", json={**SIGNUP, "username": "two@example.com"}).status_code == 403
+
+
+def test_a_signed_up_user_cannot_point_callbacks_inside_the_network(admin):
+    admin.cookies.clear()
+    admin.post("/v1/auth/signup", json=SIGNUP)
+    for url in ("http://127.0.0.1:8100/x", "http://10.0.0.5/x", "http://169.254.169.254/latest"):
+        res = admin.post("/v1/checks", files={"image": ("a.png", png(), "image/png")}, data={"callback_url": url, "mode": "async"})
+        assert res.status_code == 422, url
