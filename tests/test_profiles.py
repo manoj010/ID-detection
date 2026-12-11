@@ -8,6 +8,10 @@ from tests.conftest import CLIENT, fake_face, png
 DOB_17 = {"full_name_en": "Ram Sharma", "date_of_birth_ad": "2005-06-01", "issue_date_ad": "2022-11-01"}
 
 
+KYC = {"confidence": {"docshield": 90, "docuguard": 90, "face": 80}, "rules": {"min_age_at_issue": {"pattern": "16"}}}
+INSURANCE = {"confidence": {"docshield": 85, "docuguard": 80, "face": 75}, "rules": {"min_age_at_issue": {"pattern": "18"}}}
+
+
 def make(client, slug="kyc", **body):
     res = client.post("/v1/profiles", headers=CLIENT, json={"name": slug.upper(), "slug": slug, **body})
     assert res.status_code == 201, res.text
@@ -31,13 +35,12 @@ def test_default_profile_exists_and_owns_every_check(client, engines):
     assert body["profile"] == "default"
 
 
-def test_create_from_a_preset_and_see_what_differs(client, engines):
-    made = make(client, "kyc", preset="kyc")
+def test_create_with_settings_and_see_what_differs(client, engines):
+    made = make(client, "kyc", overrides=KYC)
     assert made["confidence"]["docuguard"]["value"] == 90 and made["confidence"]["docuguard"]["overridden"]
     assert made["confidence"]["docuguard"]["default"] == 80
     age = next(r for r in made["rules"] if r["key"] == "min_age_at_issue")
     assert age["pattern"] == "16" and age["default_pattern"] == "16"
-    assert client.get("/v1/profiles/presets", headers=CLIENT).json()["insurance"]["name"] == "Insurance"
 
 
 def test_bad_settings_are_refused_with_a_reason(client, engines):
@@ -73,7 +76,7 @@ def test_a_bar_can_be_switched_off_for_a_profile(client, engines):
 
 def test_minimum_age_differs_per_profile(client, engines):
     engines.docshield.result["fields"] = DOB_17                      # 17 when the card was issued
-    make(client, "insurance", preset="insurance")                    # minimum age 18
+    make(client, "insurance", overrides=INSURANCE)                    # minimum age 18
     default = send(client, doc_type="national_id_front").json()
     assert "min_age_at_issue" not in default["flag_reasons"]
     ins = send(client, color=(3, 3, 3), doc_type="national_id_front", profile="insurance").json()
@@ -195,7 +198,7 @@ def test_a_callback_secret_signs_for_that_profile_and_is_never_shown(client, eng
 
 
 def test_update_replace_and_delete(client, engines):
-    make(client, "kyc", preset="kyc")
+    make(client, "kyc", overrides=KYC)
     res = client.put("/v1/profiles/kyc", headers=CLIENT, json={"name": "KYC strict", "overrides": {}})
     assert res.json()["name"] == "KYC strict" and res.json()["confidence"]["docuguard"]["overridden"] is False
     assert client.put("/v1/profiles/default", headers=CLIENT, json={"overrides": {}}).status_code == 422

@@ -81,8 +81,9 @@ def metered(db: Session, profile: Profile, source: str, units: int, status: int 
                 owner = None
         else:
             owner = db.get(User, profile.owner_id) if profile.owner_id else None
-        refused = _refusal(db, owner, units) if owner else None
-        if owner and not refused and not (actor is not None and actor.role == "superadmin"):
+        limits = get_settings().limits_enabled
+        refused = _refusal(db, owner, units) if owner and limits else None
+        if limits and owner and not refused and not (actor is not None and actor.role == "superadmin"):
             if message := _too_fast(owner.id, units):
                 refused = 429, message
         row = ApiRequest(owner_id=owner.id if owner else profile.owner_id, profile_id=profile.id,

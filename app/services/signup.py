@@ -20,7 +20,6 @@ INDUSTRIES = [
     "Real Estate", "Technology & SaaS", "Telecommunications", "Logistics & Transportation", "Manufacturing",
     "Media & Entertainment", "Government & Public Sector", "Non-profit", "Other",
 ]
-TEMPLATE_FOR = {"Insurance": "insurance", "Finance & Banking": "kyc"}  # others start from the platform defaults
 
 _EMAIL = re.compile(r"^[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
@@ -54,9 +53,7 @@ def register(db: Session, *, email: str, password: str, full_name: str, company:
 
     # a name in Devanagari has no latin slug
     slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")[:40] or "project"
-    template = profiles.template_by_slug(db, TEMPLATE_FOR.get(industry))
-    project = Profile(slug=profiles.free_slug(db, slug, email.split("@")[0]), name=company[:191], is_default=False,
-                      overrides=profiles.copy_of(db, template) if template else {})
+    project = Profile(slug=profiles.free_slug(db, slug, email.split("@")[0]), name=company[:191], is_default=False, overrides={})
     db.add(project)
     db.flush()
     profiles.set_access(db, project, [user.id])

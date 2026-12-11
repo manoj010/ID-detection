@@ -11,7 +11,7 @@ from app.auth import Principal, admin_only, require_key, staff_only
 from app.config import ROOT, get_settings
 from app.db import init_engine, session_factory
 from app.engines import get_engines
-from app.routes import audit as audit_routes, checks, customers, data, models, plans, profiles as profile_routes, rules, settings as settings_routes, stats, templates, training, users as user_routes
+from app.routes import audit as audit_routes, checks, customers, data, models, plans, profiles as profile_routes, rules, selfie as selfie_routes, settings as settings_routes, stats, training, users as user_routes
 from app.services.checks import DOC_TYPES
 from app.services import app_settings, audit, confidence, instructions, profiles, purge, users, worker
 from app.services.training import fail_interrupted_runs
@@ -33,7 +33,6 @@ async def lifespan(app: FastAPI):
         instructions.seed_defaults(db)
         confidence.seed_defaults(db)
         profiles.seed_defaults(db)
-        profiles.seed_templates(db)
         users.seed_superadmin(db)
         app_settings.apply(db)
     if s.docuguard_enabled:
@@ -70,10 +69,17 @@ for router in (checks.router, customers.router):
     app.include_router(router, dependencies=[Depends(require_key)])
 for router in (profile_routes.router, stats.router):
     app.include_router(router, dependencies=[Depends(staff_only)])
-for router in (plans.router, templates.router, rules.router, settings_routes.router, data.router, training.router, models.router,
+for router in (plans.router, rules.router, settings_routes.router, data.router, training.router, models.router,
                user_routes.users_router, audit_routes.router):
     app.include_router(router, dependencies=[Depends(admin_only)])
 app.include_router(user_routes.auth_router)  # sign-in itself needs no key
+app.include_router(selfie_routes.router, dependencies=[Depends(require_key)])
+app.include_router(selfie_routes.capture)  # the person with the link has no account: its token is checked
+
+
+@app.get("/capture/{token}", include_in_schema=False)
+def capture_page(token: str):
+    return FileResponse(ROOT / "ui" / "capture.html")
 
 
 def _caller(request: Request, x_api_key: str | None, session: str | None) -> Principal | None:
@@ -126,9 +132,9 @@ def ui_page():
 
 
 # Each page of the UI has its own address; app.js reads it and shows that page (so refresh and links work)
-for name in ("check", "review", "customers", "rules", "profiles", "templates", "training", "models", "settings", "users", "account", "plans", "activity", "dashboard", "results", "reports", "register"):
+for name in ("check", "selfie", "selfie-review", "selfie-access", "project-access", "review", "customers", "rules", "profiles", "training", "models", "settings", "users", "account", "plans", "activity", "dashboard", "results", "reports", "register"):
     app.get(f"/{name}", include_in_schema=False)(ui_page)
-for name in ("review", "customers", "projects", "profiles", "templates"):  # one check, customer, project, or template page
+for name in ("review", "selfie-review", "customers", "projects", "profiles"):  # one check, customer, or project page
     app.get(f"/{name}/{{rest:path}}", include_in_schema=False)(ui_page)
 
 

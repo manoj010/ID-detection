@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     max_upload_mb: int = 10
     # Documents one account (or a project's key) may send per minute, so nobody fills the queue. 0 = no limit
     checks_per_minute: int = 20
+    # Plans (monthly allowance, trial end) and the per-minute limit. Off for now: access to a project means no limits.
+    limits_enabled: bool = False
     retention_days: int = 0  # checks older than this are deleted with their images. 0 = keep them
 
     # Email (confirming a new address, forgotten passwords). Off until smtp_host and public_url are set.
@@ -93,6 +95,10 @@ class Settings(BaseSettings):
     face_different_threshold: float = 0.12   # below: clearly a different person
     # At or above this, a face on another customer's document is reported
     face_other_customer_threshold: float = 0.5
+
+    # Selfie check (docs/SELFIE.md): the anti-spoofing models, and the score at or above which a selfie counts as live
+    liveness_enabled: bool = True
+    liveness_threshold: float = 0.7
 
     @field_validator("storage_dir", "builtin_models_dir", "face_models_dir")
     @classmethod

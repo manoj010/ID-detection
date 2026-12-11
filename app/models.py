@@ -219,8 +219,7 @@ class Profile(Base):
 
 
 class Template(Base):
-    """A starting point for an API, kept by the super admin. Its overrides are copied into the new API,
-    so editing a template never changes APIs already made from it."""
+    """No longer used (templates were removed). Kept so existing databases still match the models."""
 
     __tablename__ = "templates"
 
@@ -281,6 +280,7 @@ class User(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     verify_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # email not confirmed yet
+    selfie_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # the selfie module (superadmins always)
 
 
 class Plan(Base):
@@ -344,3 +344,29 @@ class EmailToken(Base):
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(8))  # verify | reset
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class SelfieSession(Base):
+    """A one-time link on which a person takes a live selfie, alone or against their ID (docs/SELFIE.md)."""
+
+    __tablename__ = "selfie_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # the link itself is not kept
+    profile_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(32))  # who the checks are billed to
+    source: Mapped[str] = mapped_column(String(16))
+    mode: Mapped[str] = mapped_column(String(8))  # selfie | verify
+    external_ref: Mapped[str] = mapped_column(String(191))
+    id_doc_type: Mapped[str | None] = mapped_column(String(64))
+    challenge: Mapped[str] = mapped_column(String(8))  # left | right
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | submitting | submitted | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    liveness: Mapped[dict | None] = mapped_column(JSON)
+    selfie_check_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    id_check_id: Mapped[str | None] = mapped_column(String(32))
+    callback_url: Mapped[str | None] = mapped_column(String(2048))
+    callback_status: Mapped[str | None] = mapped_column(String(255))
+    return_url: Mapped[str | None] = mapped_column(String(2048))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

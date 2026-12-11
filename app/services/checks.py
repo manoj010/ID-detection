@@ -17,7 +17,7 @@ from app.engines.docshield import drop_unprinted, drop_unprinted_claims
 from app.engines.docuguard.model_loader import slugify_doc_type
 from app.models import Profile, Check, TrainingSample, utcnow
 from app.rules import fields as field_rules
-from app.services import confidence, doctype, duplicates, faces, identity, instructions, ocr_compare, profiles, qr
+from app.services import confidence, doctype, duplicates, faces, identity, instructions, ocr_compare, profiles, qr, selfie
 from app.services.registry import lookup_for
 
 log = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def combine(docshield: dict | None, docshield_error: str | None,
         reasons.append("docshield_fake")
     if docuguard and docuguard.get("verdict") == "fake" and "docuguard" not in unsure:
         reasons.append("docuguard_fake")
-    issues = [i for key in ("fields", "face", "qr", "identity", "confidence", "ocr", "doc_type") for i in (rules.get(key) or {}).get("issues", [])]
+    issues = [i for key in ("fields", "face", "qr", "identity", "confidence", "ocr", "doc_type", "liveness", "selfie_match") for i in (rules.get(key) or {}).get("issues", [])]
     for issue in issues:
         if issue["severity"] == "fail" and issue["code"] not in reasons:
             reasons.append(issue["code"])
@@ -108,6 +108,8 @@ def combine(docshield: dict | None, docshield_error: str | None,
         # a plain photo has no document to judge: it passes when its face matches another document of the person
         docs = (rules.get("identity") or {}).get("documents") or []
         ran = [True] if any(((d.get("face") or {}).get("status") == "match") for d in docs) else []
+        if (rules.get("liveness") or {}).get("status") == "live":
+            ran = [True]  # taken live through a selfie link: nothing else is needed to trust the photo
         if not ran and "face_not_found" not in warnings:
             notes.append("no_face_match_yet")
     if fake:
@@ -339,6 +341,7 @@ def process_check(db: Session, check: Check) -> Check:
     rules["identity"] = identity.check(db, ref=ref, fields=fields, doc_type=hint,
                                        embedding=faces.from_blob(face_embedding), image_sha256=check.image_sha256,
                                        qr=rules["qr"], exclude_id=check.id, s=settings, profile_id=check.profile_id)
+    rules.update(selfie.for_check(db, check, faces.from_blob(face_embedding), settings))
     rules["confidence"] = confidence.check(eff.bars, docshield, docuguard, None if photo_only else face)  # a plain photo is judged by its match, not by how sure the detector is
     verdict, flagged, reasons, more_notes = combine(docshield, docshield_error, docuguard, docuguard_error, rules)
 
@@ -389,6 +392,9 @@ def review(db: Session, check: Check, *, label: str, doc_type: str, fraud_type: 
     check.reviewed_by = by
     check.reviewed_at = utcnow()
 
+    if selfie.is_liveness_only(db, check.id):  # not a document: there is nothing to train from it
+        db.commit()
+        return None
     sample = db.scalars(select(TrainingSample).where(TrainingSample.check_id == check.id)).first()
     if not train:
         check.training_status = "pending"

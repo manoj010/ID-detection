@@ -78,7 +78,7 @@ def _out(u: User, db: Session | None = None) -> dict:
     out = {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role, "created_at": iso(u.created_at),
            "plan_id": u.plan_id, "plan": u.plan_name, "monthly_checks": u.monthly_checks, "max_apis": u.max_apis,
            "expires_at": iso(u.expires_at), "must_change_password": u.must_change_password,
-           "company": u.company, "phone": u.phone, "industry": u.industry}
+           "company": u.company, "phone": u.phone, "industry": u.industry, "selfie_access": u.selfie_access}
     if db is not None:
         out["used_this_month"] = usage.used(db, u.id)
     return out
@@ -214,8 +214,9 @@ def logout(response: Response, idv_session: Optional[str] = Cookie(default=None)
 @auth_router.get("/me")
 def me(principal: Principal = Depends(require_key), db: Session = Depends(get_db)):
     if principal.user is None:  # an API key, or login switched off
-        return {"user": None}
-    return {"user": _out(principal.user, db), "default_password": svc.has_default_password(principal.user)}
+        return {"user": None, "limits_enabled": get_settings().limits_enabled}
+    return {"user": _out(principal.user, db), "default_password": svc.has_default_password(principal.user),
+            "limits_enabled": get_settings().limits_enabled}
 
 
 @auth_router.put("/me")
@@ -258,6 +259,22 @@ def create_user(body: UserIn, db: Session = Depends(get_db), principal: Principa
     db.commit()
     audit.record(db, principal, "user created", user.username, {"role": user.role})
     return {**_out(user), **({} if body.password else {"temporary_password": password})}
+
+
+class SelfieAccessIn(BaseModel):
+    enabled: bool
+
+
+@users_router.put("/{user_id}/selfie")
+def set_selfie_access(user_id: str, body: SelfieAccessIn, db: Session = Depends(get_db),
+                      principal: Principal = Depends(admin_only)):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    user.selfie_access = body.enabled
+    db.commit()
+    audit.record(db, principal, "selfie access changed", user.username, {"enabled": body.enabled})
+    return _out(user, db)
 
 
 @users_router.put("/{user_id}/plan")

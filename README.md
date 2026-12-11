@@ -33,7 +33,7 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
   - **Models:** Training runs, labelled samples, and active model versions.
   - **System:** Settings (DocShield URL, text reader, sign-up switch, data reset), Users, Plans, and My account.
   The top bar shows live status lights for the database, DocShield, and the models.
-- **Accounts, APIs, and Plans:** A super admin creates, configures, and assigns APIs to users (started from admin-managed templates or platform defaults), with isolated API keys and customer records. Assigned users can use their APIs, manage keys, and add custom field rules for an API, while global rules, confidence bars, templates, users, and plans remain superadmin-managed. See [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
+- **Accounts, APIs, and Plans:** A super admin creates, configures, and assigns APIs to users (each starting from the platform defaults), with isolated API keys and customer records. Assigned users can use their APIs, manage keys, and add custom field rules for an API, while global rules, confidence bars, templates, users, and plans remain superadmin-managed. See [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
 - **Training:** Approved staff decisions and admin uploads are kept as labelled images; an admin starts training from the UI, and a new model goes live only if it beats the active one. Helper scripts in `scripts/` (`build_np_dataset.py`, `train_np.py`) support person-grouped training on the Nepali dataset.
 
 ## Requirements
@@ -51,7 +51,8 @@ Verdicts: `likely_real`, `suspected_fake`, `inconclusive`. Anything other than
 | [docs/OCR.md](docs/OCR.md) | The text reader: a second model that reads the card, compared with DocShield |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Changing the DocShield URL and other options from the Settings tab |
 | [docs/RULES.md](docs/RULES.md) | Setting your own instructions and field tests (Rules tab and API) |
-| [docs/ACCOUNTS.md](docs/ACCOUNTS.md) | Users, roles, APIs, templates, plans, limits, dashboard, and reports |
+| [docs/ACCOUNTS.md](docs/ACCOUNTS.md) | Users, roles, APIs, plans, limits, dashboard, and reports |
+| [docs/SELFIE.md](docs/SELFIE.md) | Selfie links: live selfie, alone or against an ID, and what it can and cannot catch |
 | [Model pack](https://drive.google.com/file/d/1Z6p2gwAnVR37N1Asbj_B9JnXEWRFQ7Kx/view?usp=sharing) | Download (about 970 MB): DocuGuard, InsightFace, and Nepali model/dataset files plus install scripts. Unzip into the project folder |
 | [models/README.md](models/README.md) | The DocuGuard files, with checksums |
 
@@ -106,6 +107,20 @@ curl -F image=@citizenship-front.jpg -F doc_type=citizenship_front -F external_r
 Add `-H "X-API-Key: <API_KEY>"` when the server has a key. The response has
 `verdict` (`likely_real` / `suspected_fake` / `inconclusive`), `flagged`,
 `flag_reasons`, the rule results and the full output of both engines.
+
+### Selfie links
+
+Create a one-time link, send it to the person, then read the result. Details: [docs/SELFIE.md](docs/SELFIE.md).
+
+```bash
+curl -X POST http://localhost:8100/v1/selfie/sessions -H "X-API-Key: $KEY" \
+  -H "Content-Type: application/json" -d '{"mode": "verify", "external_ref": "customer-17"}'
+curl http://localhost:8100/v1/selfie/sessions/$SESSION_ID -H "X-API-Key: $KEY"
+```
+
+Phones open the camera only over HTTPS. The anti-spoofing models
+([Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing), Apache 2.0) download
+on the first selfie.
 
 ## Tests
 

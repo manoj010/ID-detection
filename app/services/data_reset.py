@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import ApiRequest, Check, ConfidenceRule, Profile, ProfileAccess, ProfileKey, Rule, Setting, Template, TrainedModel, TrainingRun, TrainingSample
+from app.models import ApiRequest, Check, ConfidenceRule, Profile, ProfileAccess, ProfileKey, Rule, SelfieSession, Setting, Template, TrainedModel, TrainingRun, TrainingSample
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def reset(db: Session, include_config: bool = False) -> dict:
 
     before = summary(db)
     # children before parents
-    for model in (TrainingSample, TrainedModel, TrainingRun, Check, ApiRequest):
+    for model in (TrainingSample, TrainedModel, TrainingRun, SelfieSession, Check, ApiRequest):
         db.execute(delete(model))
     if include_config:
         for model in (Rule, ConfidenceRule, Setting, ProfileAccess, ProfileKey, Template):
@@ -87,7 +87,6 @@ def reset(db: Session, include_config: bool = False) -> dict:
 
         instructions.seed_defaults(db)
         confidence.seed_defaults(db)
-        profiles.seed_templates(db)
         app_settings.apply(db)
     log.warning("All data deleted (%s)", before)
     return {"deleted": before, "files_removed": removed_files, "config_reset": include_config}

@@ -25,7 +25,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.models import Check, Profile, ProfileAccess, ProfileKey, Rule, Template, User, utcnow
+from app.models import Check, Profile, ProfileAccess, ProfileKey, Rule, User, utcnow
 from app.services import confidence
 
 DEFAULT_SLUG = "default"
@@ -41,19 +41,6 @@ FACE_FIELDS = {
 }
 TOP_KEYS = {"confidence", "face", "rules", "doc_types", "ocr_enabled", "callback_secret"}
 RULE_KEYS = {"enabled", "pattern", "severity"}
-
-# The templates a new installation starts with. After that they are rows the super admin edits.
-PRESETS = {
-    "kyc": {"name": "KYC (strict)", "overrides": {
-        "confidence": {"docshield": 90, "docuguard": 90, "face": 80},
-        "rules": {"min_age_at_issue": {"pattern": "16"}}}},
-    "insurance": {"name": "Insurance", "overrides": {
-        "confidence": {"docshield": 85, "docuguard": 80, "face": 75},
-        "rules": {"min_age_at_issue": {"pattern": "18"}}}},
-    "relaxed": {"name": "Relaxed (low risk)", "overrides": {
-        "confidence": {"docshield": 70, "docuguard": 70, "face": 70}}},
-}
-
 
 # ── Rows ─────────────────────────────────────────────────────────────────
 
@@ -175,30 +162,6 @@ def free_slug(db: Session, slug: str, username: str) -> str:
     while by_slug(db, candidate):
         candidate, n = f"{base}-{n}", n + 1
     return candidate
-
-
-# ── Templates ────────────────────────────────────────────────────────────
-
-def seed_templates(db: Session) -> None:
-    """Only while there is no template at all, so the super admin's edits and deletions stay."""
-    if db.scalar(select(Template.id).limit(1)):
-        return
-    for slug, preset in PRESETS.items():
-        db.add(Template(slug=slug, name=preset["name"], overrides=preset["overrides"]))
-    db.commit()
-
-
-def template_by_slug(db: Session, slug: str | None) -> Template | None:
-    return db.scalars(select(Template).where(Template.slug == slug)).first() if slug else None
-
-
-def copy_of(db: Session, template: Template) -> dict:
-    """The template's overrides for a new API, without rules that have since been deleted."""
-    overrides = dict(template.overrides or {})
-    if overrides.get("rules"):
-        known = {k for r in db.scalars(select(Rule)).all() for k in (r.id, r.builtin_key) if k}
-        overrides["rules"] = {k: v for k, v in overrides["rules"].items() if k in known}
-    return overrides
 
 
 # ── Keys ─────────────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ from app.db import get_db
 from app.models import Check, Profile, TrainingSample, User
 from app.services import checks as svc
 from app.services import profiles as profiles_svc
+from app.services import selfie as selfie_svc
 from app.services import faces as faces_svc
 from app.services import audit, purge, signup
 from app.services import usage, worker
@@ -175,6 +176,7 @@ def list_checks(
     status: Optional[Literal["processing", "done", "error"]] = None,
     doc_type: Optional[str] = None,
     external_ref: Optional[str] = None,
+    kind: Optional[Literal["document", "selfie"]] = Query(None, description="selfie: liveness-only selfie checks; document: the rest"),
     profile: Optional[str] = Query(None, description="Only this profile (keys and users only ever see their own)"),
     training_status: Optional[Literal["pending", "approved", "rejected"]] = None,
     limit: int = Query(50, ge=1, le=200),
@@ -200,6 +202,11 @@ def list_checks(
         q = q.where(Check.doc_type_hint == svc.normalize_doc_type(doc_type))
     if external_ref:
         q = q.where(Check.external_ref == external_ref)
+    if kind == "selfie" and not selfie_svc.allowed(db, principal):
+        raise HTTPException(403, "You do not have access to selfie checks. Ask the superadmin.")
+    if kind or not selfie_svc.allowed(db, principal):  # selfies on their own are for the module only
+        ids = selfie_svc.liveness_only()
+        q = q.where(Check.id.in_(ids) if kind == "selfie" else Check.id.not_in(ids))
     total = db.scalar(select(func.count()).select_from(q.subquery()))
     rows = db.scalars(
         q.order_by(Check.review_status.asc(), Check.flagged.desc(), Check.created_at.desc())
@@ -213,7 +220,10 @@ def list_checks(
 
 @router.get("/{check_id}")
 def get_check(check_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_key)):
-    return svc.serialize(_get(db, check_id, principal), _sample_id(db, check_id))
+    check = _get(db, check_id, principal)
+    if selfie_svc.is_liveness_only(db, check.id) and not selfie_svc.allowed(db, principal):
+        raise HTTPException(403, "You do not have access to selfie checks. Ask the superadmin.")
+    return svc.serialize(check, _sample_id(db, check_id))
 
 
 @router.get("/{check_id}/image")
@@ -285,6 +295,8 @@ class ReviewIn(BaseModel):
 def review_check(check_id: str, body: ReviewIn, db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
     check = _get(db, check_id, principal)
     need_role(db, principal, check.profile_id, "reviewer")
+    if selfie_svc.is_liveness_only(db, check.id) and not selfie_svc.allowed(db, principal):
+        raise HTTPException(403, "You do not have access to selfie checks. Ask the superadmin.")
     name = (principal.user.full_name or principal.user.username) if principal.user else body.reviewer
     try:
         sample = svc.review(db, check, label=body.label, doc_type=body.doc_type, fraud_type=body.fraud_type,

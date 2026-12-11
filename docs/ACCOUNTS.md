@@ -8,7 +8,7 @@ the HTTP API an "API" is still called a **profile**; only the UI says "project".
 
 | | Super admin | User |
 |---|---|---|
-| Users, plans, global rules and settings, models, training, templates | yes | no |
+| Users, plans, global rules and settings, models, training | yes | no |
 | APIs (create, edit, delete, assign access) | yes | no |
 | API keys, use API, add/remove own API rules | all | on assigned APIs |
 | Checks, images, customers | all | only those made under their APIs |
@@ -22,8 +22,7 @@ Slugs are unique across the platform. When a user picks one that is taken, their
 
 ## Decisions
 
-- **Templates** are copied when an API is made. Editing a template never changes existing APIs. Anything
-  a template or API leaves unset still follows the global rules and settings.
+- A new project starts from the default rules and settings; whatever it leaves unchanged keeps following them.
 - **Accounts** follow LianInbox: the super admin creates users (password generated or typed, can be made
   to change it on first sign-in), and anyone can **sign up** (Settings > Accounts switches it off). As in
   LianInbox: name, company, email, phone, industry and a password; a 7-day trial on the oldest plan (a "Free
@@ -35,7 +34,7 @@ Slugs are unique across the platform. When a user picks one that is taken, their
 
 1. **Ownership and isolation** (done): `profiles.owner_id`, `checks.training_status`, every read and write
    limited to the signed-in user's APIs, review approval. Migration `0008`, tests in `tests/test_ownership.py`.
-2. **Templates** (done): super admin edits them (replaces the fixed presets); users start an API from one. Migration `0009`, `app/routes/templates.py`.
+2. **Templates** (removed): a new project starts from the defaults.
 3. **Plans and limits** (done): Plans page, a monthly check limit and an API limit per user, optional trial
    end, forced password change, sign-up switch under Settings > Accounts. Every check call is logged in
    `api_requests`; the limit counts that log, so deleting a check gives nothing back. A month is a calendar
@@ -82,7 +81,7 @@ Without them, both are off and sign-up works at once. Accounts the superadmin cr
 ## Activity log
 
 **System > Activity** (superadmin, `GET /v1/audit`): sign-ins, failed sign-ins, and changes to projects, rules,
-keys, access, users, plans, templates, settings, models and data, with who and from which address. Passwords,
+keys, access, users, plans, settings, models and data, with who and from which address. Passwords,
 keys, secrets and document text are not recorded. Entries are never edited or deleted by the app.
 
 ## Not built
@@ -100,16 +99,16 @@ workspace shows its own.
 Each project has its own pages at `/projects/<slug>/...`: Overview, Verify, Checks, Review, Customers, Reports,
 Rules, API & keys. Users work only there; the superadmin also keeps the all-projects menus.
 
-| Role | Can |
-|---|---|
-| Owner | everything below, plus API keys, changing the project's rules and deleting checks |
-| Reviewer | run checks (and run them again) and save review decisions |
-| Viewer | look only |
+Everyone the superadmin assigns to a project has full access to it: running checks, review decisions, deleting
+checks, API keys, selfie links and the project's own rules. (The owner, reviewer and viewer roles are stored but
+not applied.)
 
-The superadmin picks the role next to each user. People assigned before roles existed are owners.
-API keys are not limited by roles.
+Selfie checks are a separate module: a user has them only if the superadmin allows it (see [SELFIE.md](SELFIE.md)).
 
-A project's **owner** can change everything on its Rules page: confidence bars, face matching, every rule
+A user sees and manages only the API keys they created; the superadmin sees all of them. A key's checks count
+against its creator's plan, and the key stops working when that person loses access to the project.
+
+An assigned user can change everything on its Rules page: confidence bars, face matching, every rule
 (on or off, value, severity), accepted documents, the text reader and the callback secret, and can add or remove
 project rules. This includes making the checks looser, for that project only. Platform defaults, other projects,
 the project's name and who has access stay with the superadmin.

@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_factory
-from app.models import Check
+from app.models import Check, SelfieSession
 
 log = logging.getLogger(__name__)
 
@@ -158,9 +158,28 @@ def _run(check_id: str) -> None:
                 check.notes = [f"processing_error:{str(exc)[:200]}"]
                 db.commit()
             url = check.callback_url
+            session_id = db.scalar(select(SelfieSession.id).where(SelfieSession.selfie_check_id == check_id))
 
     if url:
         submit_callback(check_id)
+    if session_id:  # the selfie is a session's last check
+        submit_session_callback(session_id)
+
+
+def submit_session_callback(session_id: str) -> None:
+    _track(_callback_pool().submit(_session_callback, session_id))
+
+
+def _session_callback(session_id: str) -> None:
+    from app.services import selfie
+
+    with session_factory()() as db:
+        session = db.get(SelfieSession, session_id)
+        if session and session.callback_url:
+            session.callback_status = send_callback(session.callback_url, selfie.serialize(db, session),
+                                                    secret=_secret_for(db, session),
+                                                    event="selfie.completed", name="session")
+            db.commit()
 
 
 def _secret_for(db, check) -> str | None:
@@ -178,10 +197,11 @@ def signature(body: bytes, secret: str | None = None) -> str:
     return "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
 
 
-def send_callback(url: str, check: dict, delays=RETRY_DELAYS, secret: str | None = None) -> str:
+def send_callback(url: str, check: dict, delays=RETRY_DELAYS, secret: str | None = None,
+                  event: str = "check.completed", name: str = "check") -> str:
     """POST the result; retry on failure. Returns a short status for the record."""
-    body = json.dumps({"event": "check.completed", "check": check}, ensure_ascii=False, default=str).encode()
-    headers = {"Content-Type": "application/json", "X-IDVerify-Event": "check.completed",
+    body = json.dumps({"event": event, name: check}, ensure_ascii=False, default=str).encode()
+    headers = {"Content-Type": "application/json", "X-IDVerify-Event": event,
                "X-IDVerify-Signature": signature(body, secret)}
     last = ""
     for attempt, delay in enumerate((0, *delays)):

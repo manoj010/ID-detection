@@ -12,6 +12,7 @@ os.environ.update({
     "BUILTIN_MODELS_DIR": str(_TMP / "no-models"),
     "DOCSHIELD_BASE_URL": "http://docshield.test",
     "LOGIN_REQUIRED": "false",  # test_users.py switches it on
+    "LIMITS_ENABLED": "true",  # off by default in the app; the tests check that limits still work when on
 })
 
 from fastapi.testclient import TestClient  # noqa: E402

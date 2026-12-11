@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.auth import Principal, staff_only, visible_profiles
 from app.db import get_db
 from app.models import ApiRequest, Check, Profile, User, utcnow
@@ -113,8 +114,10 @@ def summary(start: Optional[date] = None, end: Optional[date] = None, profile: O
         apis_count = (db.scalar(select(func.count()).select_from(Profile)
                                 .where(Profile.id.in_(shared_ids), Profile.is_default.is_(False)))
                       if shared_ids else 0)
-        out["usage"] = {"used": usage.used(db, u.id), "limit": u.monthly_checks, "plan": u.plan_name,
-                        "expires_at": iso(u.expires_at), "max_apis": u.max_apis, "apis": apis_count}
+        on = get_settings().limits_enabled
+        out["usage"] = {"used": usage.used(db, u.id), "apis": apis_count,
+                        "limit": u.monthly_checks if on else None, "plan": u.plan_name if on else None,
+                        "expires_at": iso(u.expires_at) if on else None, "max_apis": u.max_apis if on else None}
     return out
 
 

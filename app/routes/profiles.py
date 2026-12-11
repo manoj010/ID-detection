@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import Principal, admin_only, can_see, need_role, role_in, staff_only, visible_profiles
 from app.db import get_db
-from app.models import ApiRequest, Check, Profile, ProfileAccess, ProfileKey, Rule, Template, User
+from app.models import ApiRequest, Check, Profile, ProfileAccess, ProfileKey, Rule, User
 from app.services import audit, instructions, profiles as svc, purge, usage
 from app.services.checks import DOC_TYPES, iso
 
@@ -21,7 +21,6 @@ router = APIRouter(prefix="/v1/profiles", tags=["profiles"])
 class ProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=191)
     slug: Optional[str] = Field(None, description="Short id, e.g. kyc. Made from the name when empty. Cannot change later.")
-    preset: Optional[str] = Field(None, description="Template to start from, e.g. kyc (see /v1/profiles/presets)")
     overrides: Optional[dict] = None
     access_users: Optional[list[str]] = Field(None, description="Usernames or user ids given access to this API")
     access_roles: Optional[dict[str, str]] = Field(None, description="{username: owner|reviewer|viewer}")
@@ -132,13 +131,6 @@ def list_profiles(db: Session = Depends(get_db), principal: Principal = Depends(
     } for p in rows]}
 
 
-@router.get("/presets")
-def presets(db: Session = Depends(get_db)):
-    """The templates a new API can start from."""
-    rows = db.scalars(select(Template).order_by(Template.name)).all()
-    return {t.slug: {"name": t.name, "overrides": t.overrides} for t in rows}
-
-
 @router.get("/rule-options")
 def rule_options():
     """Field rule options for users adding rules to an assigned API."""
@@ -156,13 +148,7 @@ def create_profile(body: ProfileIn, db: Session = Depends(get_db), principal: Pr
         slug = svc.clean_slug(body.slug or body.name)
         if svc.by_slug(db, slug):
             raise ValueError(f"A profile '{slug}' already exists.")
-        overrides = body.overrides
-        if body.preset:
-            template = svc.template_by_slug(db, body.preset)
-            if template is None:
-                raise ValueError(f"No template '{body.preset}'.")
-            overrides = {**svc.copy_of(db, template), **(overrides or {})}
-        profile = Profile(slug=slug, name=body.name.strip(), is_default=False, overrides=svc.validate(db, overrides),
+        profile = Profile(slug=slug, name=body.name.strip(), is_default=False, overrides=svc.validate(db, body.overrides),
                           owner_id=None)
         db.add(profile)
         db.flush()

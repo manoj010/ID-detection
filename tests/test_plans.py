@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app.services import usage
+
 from app.config import get_settings
 from app.db import session_factory
 from app.models import utcnow
@@ -131,3 +133,11 @@ def test_a_signed_up_user_cannot_point_callbacks_inside_the_network(admin):
     for url in ("http://127.0.0.1:8100/x", "http://10.0.0.5/x", "http://169.254.169.254/latest"):
         res = admin.post("/v1/checks", files={"image": ("a.png", png(), "image/png")}, data={"callback_url": url, "mode": "async"})
         assert res.status_code == 422, url
+
+
+def test_limits_off_means_no_allowance(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "limits_enabled", False)
+    monkeypatch.setattr(usage, "_refusal", lambda *a: pytest.fail("limits are off"))
+    assert upload_check(client).status_code == 201

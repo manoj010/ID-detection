@@ -25,6 +25,7 @@ class DetectedFace:
     bbox: tuple[float, float, float, float]  # x1, y1, x2, y2 in image pixels
     score: float
     embedding: np.ndarray  # 512 float32, L2-normalised
+    kps: np.ndarray | None = None  # eyes (as seen in the picture, left then right), nose, mouth corners
 
     @property
     def width(self) -> float:
@@ -82,7 +83,7 @@ class FaceEngine:
             if emb is None:
                 continue
             x1, y1, x2, y2 = (float(v) for v in f.bbox)
-            faces.append(DetectedFace((x1, y1, x2, y2), float(f.det_score), emb.astype(np.float32)))
+            faces.append(DetectedFace((x1, y1, x2, y2), float(f.det_score), emb.astype(np.float32), f.kps))
         faces.sort(key=lambda f: f.area, reverse=True)
         return faces
 

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Selfie check</title>
+<link rel="stylesheet" href="/capture.css">
+</head>
+<body>
+<main>
+  <h1>Selfie check</h1>
+  <p id="msg" role="status" aria-live="polite">Loading…</p>
+
+  <section id="start" hidden>
+    <label id="id-field" hidden>Photo of your ID (front)
+      <input type="file" id="id-file" accept="image/jpeg,image/png,image/webp">
+    </label>
+    <p class="small">Your photos are used to check who you are and are kept by the organisation that sent you this link.
+      Pressing the button means you agree.</p>
+    <button type="button" id="open">Open camera</button>
+  </section>
+
+  <section id="camera" hidden>
+    <div class="frame">
+      <video id="video" playsinline muted></video>
+      <div class="oval"></div>
+      <div id="count" aria-hidden="true"></div>
+    </div>
+    <button type="button" id="take">Start</button>
+  </section>
+
+  <a id="back" class="button" hidden>Continue</a>
+</main>
+<script src="/capture.js"></script>
+</body>
+</html>

@@ -58,6 +58,7 @@ services:
       FACE_MODELS_DIR: /data/insightface
       # Rate limit and automatic deletion of old checks (also under Settings)
       CHECKS_PER_MINUTE: ${CHECKS_PER_MINUTE:-20}
+      LIMITS_ENABLED: ${LIMITS_ENABLED:-false}
       PUBLIC_URL: ${PUBLIC_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

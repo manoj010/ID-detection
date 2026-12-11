@@ -27,8 +27,8 @@ def two_users(signed_out):  # noqa: F811
     for name in ("sita", "ram"):
         assert client.post("/v1/users", json={"username": name, "password": PASSWORD}).status_code == 201
     # superadmin creates both APIs and assigns access
-    assert client.post("/v1/profiles", json={"name": "KYC", "slug": "kyc", "preset": "kyc", "access_users": ["sita"]}).status_code == 201
-    assert client.post("/v1/profiles", json={"name": "KYC Ram", "slug": "kyc-ram", "preset": "kyc", "access_users": ["ram"]}).status_code == 201
+    assert client.post("/v1/profiles", json={"name": "KYC", "slug": "kyc", "access_users": ["sita"]}).status_code == 201
+    assert client.post("/v1/profiles", json={"name": "KYC Ram", "slug": "kyc-ram", "access_users": ["ram"]}).status_code == 201
     made = {}
     for name, slug, color in (("sita", "kyc", (10, 0, 0)), ("ram", "kyc-ram", (0, 10, 0))):
         as_user(client, name)

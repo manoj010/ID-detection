@@ -240,7 +240,7 @@ app/
     registry.py      active model lookup in MySQL
   rules/             mrz.py, fields.py, identity.py (pure checks)
   routes/            health, checks, customers, training, models
-ui/                  index.html, app.js, styles.css
+ui/                  index.html, styles.css, app.js (loads js/), js/views/ one file per page
 tests/               pytest (SQLite in memory, engines faked)
 storage/             uploads/, samples/, models/, faces/, insightface/   (gitignored)
 ```

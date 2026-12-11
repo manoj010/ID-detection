@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app import storage
 from app.config import get_settings
 from app.db import session_factory
-from app.models import Check, EmailToken, Profile, ProfileAccess, ProfileKey, Rule, TrainingSample, User, UserSession, utcnow
+from app.models import Check, EmailToken, Profile, ProfileAccess, ProfileKey, Rule, SelfieSession, TrainingSample, User, UserSession, utcnow
 from app.services import audit
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,7 @@ def delete_checks(db: Session, checks: list[Check], samples: bool = False) -> in
         db.execute(delete(TrainingSample).where(TrainingSample.check_id.in_(ids)))
     else:
         db.execute(update(TrainingSample).where(TrainingSample.check_id.in_(ids)).values(check_id=None))
+    db.execute(delete(SelfieSession).where(SelfieSession.selfie_check_id.in_(ids)))
     db.execute(delete(Check).where(Check.id.in_(ids)))
     db.commit()
     _unlink_unused(db, Check.image_path, images)
@@ -62,7 +63,7 @@ def delete_project(db: Session, profile: Profile) -> int:
     removed = 0
     while rows := db.scalars(select(Check).where(Check.profile_id == profile.id).limit(BATCH)).all():
         removed += delete_checks(db, list(rows), samples=True)
-    for model in (ProfileAccess, Rule, ProfileKey):
+    for model in (ProfileAccess, Rule, ProfileKey, SelfieSession):
         db.execute(delete(model).where(model.profile_id == profile.id))
     db.delete(profile)
     db.commit()
@@ -108,6 +109,8 @@ def purge_old(db: Session) -> int:
     q = select(Check).where(Check.created_at < before, Check.status != "processing").limit(BATCH)
     while rows := db.scalars(q).all():
         removed += delete_checks(db, list(rows))
+    db.execute(delete(SelfieSession).where(SelfieSession.created_at < before))  # links never used
+    db.commit()
     if removed:
         audit.record(db, "system", "old checks deleted", detail={"checks": removed, "older_than_days": days})
         log.info("Deleted %d checks older than %d days", removed, days)

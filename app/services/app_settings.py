@@ -42,6 +42,8 @@ EDITABLE: dict[str, tuple[str, str, str, str]] = {
     "face_match_threshold": ("Photo check (faces)", "Same person at or above", "float", "Match % between two photos."),
     "face_match_threshold_aged": ("Photo check (faces)", "Same person, photos years apart", "float", "Lower bar when the photos are far apart in time."),
     "face_different_threshold": ("Photo check (faces)", "Different person below", "float", "Match % under which two photos are clearly different people."),
+    "liveness_enabled": ("Selfie check", "Use the anti-spoofing check", "bool", "Off = selfies always go to review."),
+    "liveness_threshold": ("Selfie check", "Live at or above (0-1)", "float", "How sure the anti-spoofing models must be that a selfie is a live person."),
     "signup_enabled": ("Accounts", "Allow public sign-up", "bool", "Anyone who can reach this server can make an account: a 7-day trial on the oldest plan and one project. Use HTTPS."),
     "checks_per_minute": ("Limits and old data", "Checks per minute, per account", "int", "How many documents one user or project key may send in a minute. 0 = no limit. The superadmin is not limited."),
     "retention_days": ("Limits and old data", "Delete checks after (days)", "int", "Older checks and their images are deleted for good, within an hour. Training copies stay. 0 = keep everything."),
@@ -104,7 +106,7 @@ def coerce(key: str, raw):
         raise ValueError("must be between -1 and 1")
     if key in ("duplicate_max_distance",) and not 0 <= num <= 64:
         raise ValueError("must be between 0 and 64")
-    if key in ("min_activate_val_acc",) and not 0 <= num <= 1:
+    if key in ("min_activate_val_acc", "liveness_threshold") and not 0 <= num <= 1:
         raise ValueError("must be between 0 and 1")
     if num < 0 or (key in ("docshield_timeout", "ocr_timeout", "max_upload_mb") and num <= 0):
         raise ValueError("must be greater than 0")

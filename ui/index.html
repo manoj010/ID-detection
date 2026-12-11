@@ -78,8 +78,10 @@
     <aside class="rail" aria-label="Sections">
       <div class="logo" aria-hidden="true"><i></i></div>
       <button type="button" class="rail-btn active" data-section="overview"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></svg><span>Overview</span></button>
-      <button type="button" class="rail-btn" data-section="verify"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>Verify</span></button>
+      <button type="button" class="rail-btn" data-section="verify"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>ID check</span></button>
+      <button type="button" class="rail-btn" data-section="selfie"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg><span>Selfie</span></button>
       <button type="button" class="rail-btn" data-section="setup"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Setup</span></button>
+      <button type="button" class="rail-btn" data-section="access"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Access</span></button>
       <button type="button" class="rail-btn" data-section="ai"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Models</span></button>
       <button type="button" class="rail-btn" data-section="system"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>System</span></button>
       <div class="rail-foot" id="who" hidden>
@@ -105,14 +107,21 @@
         <button type="button" data-tab="results"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h0M4 12h0M4 18h0"/></svg><span>Results</span></button>
         <button type="button" data-tab="reports"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg><span>Reports</span></button>
       </div>
-      <div data-group="verify" data-title="Verify" hidden>
+      <div data-group="verify" data-title="ID check" hidden>
         <button type="button" data-tab="check"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>Check</span></button>
         <button type="button" data-tab="review"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg><span>Review</span></button>
         <button type="button" data-tab="customers"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Customers</span></button>
       </div>
+      <div data-group="selfie" data-title="Selfie" hidden>
+        <button type="button" data-tab="selfie"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg><span>Selfie check</span></button>
+        <button type="button" data-tab="selfie-review"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg><span>Review</span></button>
+      </div>
       <div data-group="setup" data-title="Setup" hidden>
         <button type="button" data-tab="profiles"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span id="nav-profiles-label">Projects</span></button>
-        <button type="button" data-tab="templates" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span>Templates</span></button>
+      </div>
+      <div data-group="access" data-title="Manage access" hidden>
+        <button type="button" data-tab="project-access" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>ID verification</span></button>
+        <button type="button" data-tab="selfie-access" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg><span>Selfie</span></button>
       </div>
       <div data-group="ai" data-title="Models" hidden>
         <button type="button" data-tab="training" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Training</span></button>
@@ -121,7 +130,7 @@
       <div data-group="system" data-title="System" hidden>
         <button type="button" data-tab="settings" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg><span>Settings</span></button>
         <button type="button" data-tab="users" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Users</span></button>
-        <button type="button" data-tab="plans" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Plans</span></button>
+        <button type="button" data-tab="plans" data-admin data-limits><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Plans</span></button>
         <button type="button" data-tab="activity" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Activity</span></button>
         <button type="button" data-tab="account"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>My account</span></button>
       </div>
@@ -194,10 +203,15 @@
           <input type="file" id="check-files" class="sr-only" accept="image/jpeg,image/png,image/webp" multiple />
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
           <strong>Drop images here, or click to choose</strong>
-          <span>JPG, PNG or WebP. You can add more one by one, or paste a screenshot. Send a citizenship and a selfie of the same person together to compare their faces.</span>
+          <span>JPG, PNG or WebP. You can add more one by one, or paste a screenshot. To compare a face with an ID, check the ID, then take a selfie from its result.</span>
         </label>
         <div class="done-line"><b id="check-done-name"></b><button type="button" class="secondary" id="check-again">Check another</button></div>
         <div id="check-files-list" class="picked"></div>
+        <div class="check-selfie">
+          <button type="button" class="secondary" id="check-selfie-take">Take selfie</button>
+          <span class="muted small" id="check-selfie-msg" role="status">Optional: matched with the photo on the ID when you run the check.</span>
+          <button type="button" class="link-btn" id="check-selfie-remove" aria-label="Remove the selfie" title="Remove the selfie" hidden>✕</button>
+        </div>
         <div class="row-form">
           <label>External ref <input name="external_ref" placeholder="same person = same ref (optional)" /></label>
           <label id="check-profile-label">Project <select id="check-profile" required></select></label>
@@ -211,6 +225,47 @@
           <button type="button" id="scan-again" class="when-done">Check another</button>
           <button type="button" class="secondary detail-close"><span class="when-running">✕ Hide</span><span class="when-done">✕ Close</span></button>
         </div>
+      </dialog>
+    </section>
+
+    <!-- SELFIE CHECK: liveness only, no document -->
+    <section id="tab-selfie" class="tab">
+      <div class="page-head"><div><h1>Selfie check</h1><p>Is this a live person in front of the camera, or a photo or screen? No document needed.</p></div></div>
+      <div class="card" id="liveness-box">
+        <div class="row-form">
+          <label>External ref <input id="liveness-ref" placeholder="same person = same ref (optional)" /></label>
+          <label id="liveness-profile-label">Project <select id="liveness-profile"></select></label>
+          <button type="button" id="liveness-here">Open camera here</button>
+          <button type="button" class="secondary" id="liveness-make">Create link</button>
+        </div>
+        <div id="liveness-out" class="row-form" hidden>
+          <label class="grow">Link, works once for 10 minutes <input id="liveness-url" readonly /></label>
+          <button type="button" class="secondary" id="liveness-copy">Copy</button>
+        </div>
+        <p class="muted small" id="liveness-msg" role="status"></p>
+      </div>
+      <div class="card"><h2>Selfies</h2><div id="liveness-list"></div></div>
+    </section>
+
+      <dialog id="selfie-dialog" class="detail-dialog" aria-label="Take a selfie">
+        <button type="button" class="secondary detail-close">✕ Close</button>
+        <iframe id="selfie-frame" title="Selfie camera" allow="camera"></iframe>
+      </dialog>
+    <!-- SELFIE REVIEW: liveness only; documents are reviewed under ID check -->
+    <section id="tab-selfie-review" class="tab">
+      <div class="page-head"><div><h1>Selfie review</h1><p>Was it a real person in front of the camera? Your decision is recorded on the selfie.</p></div></div>
+      <div class="card row-form">
+        <label>Show <select id="selfie-review-filter">
+          <option value="pending">Waiting for review</option>
+          <option value="flagged">Flagged only</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="all">All</option>
+        </select></label>
+      </div>
+      <ul id="selfie-review-list" class="list"></ul>
+      <dialog id="selfie-review-dialog" class="detail-dialog" aria-label="Selfie details">
+        <button type="button" class="secondary detail-close">✕ Close</button>
+        <div id="selfie-review-detail"></div>
       </dialog>
     </section>
 
@@ -251,27 +306,6 @@
     </section>
 
     <!-- PROFILES: one set of settings per use case (kyc, insurance...) -->
-    <section id="tab-templates" class="tab">
-      <div class="page-head"><div><h1>Templates</h1><p>Starting points used when creating a project. Each project gets its own copy, so a change here only affects projects made afterwards.</p></div>
-        <button type="button" id="template-add">+ Create template</button></div>
-      <div id="templates-list-view">
-        <div class="card filter-bar">
-          <label class="grow">Search <input id="template-q" placeholder="Name, slug, or overrides…" /></label>
-        </div>
-        <div id="templates-table"></div>
-      </div>
-      <div id="template-detail"></div>
-      <dialog id="template-dialog">
-        <form id="template-modal-new">
-          <h2>Create template</h2>
-          <label>Name <input name="name" required placeholder="Banking" /></label>
-          <label>Short id (slug) <input name="slug" placeholder="banking (from the name if empty)" /></label>
-          <label>Start from <select name="preset" id="template-preset"><option value="">Nothing (the defaults)</option></select></label>
-          <p class="err" id="template-modal-msg" role="alert"></p>
-          <div class="row-form ui-dialog-actions"><button type="button" class="secondary" id="template-cancel">Cancel</button><button type="submit">Create template</button></div>
-        </form>
-      </dialog>
-    </section>
 
     <section id="tab-profiles" class="tab">
       <div class="page-head"><div><h1 id="profiles-title">Projects</h1><p id="profiles-subtitle">One project per use case, such as KYC or insurance, each with its own keys and settings. Anything it does not change follows the platform defaults.</p></div>
@@ -279,14 +313,12 @@
       <form id="profile-new" class="card row-form" hidden>
         <label>Name <input name="name" required placeholder="KYC" /></label>
         <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
-        <label>Start from <select name="preset" id="profile-preset"><option value="">Nothing (the defaults)</option></select></label>
         <button type="submit">Create project</button>
         <span id="profile-new-msg" class="muted"></span>
       </form>
       <div id="profiles-admin" hidden>
         <div class="card filter-bar">
-          <label class="grow">Search <input id="profile-q" placeholder="Name, slug, or user…" /></label>
-          <label>User <select id="profile-owner"><option value="">All users</option></select></label>
+          <label class="grow">Search <input id="profile-q" placeholder="Name or slug…" /></label>
         </div>
         <div id="profiles-table"></div>
       </div>
@@ -299,25 +331,8 @@
           <h2>Create project</h2>
           <label>Name <input name="name" required placeholder="KYC" /></label>
           <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
-          <label>Start from <select name="preset" id="profile-modal-preset"><option value="">Nothing (the defaults)</option></select></label>
-          <div class="modal-access">
-            <span class="muted small modal-access-label">Give access to</span>
-            <div id="profile-modal-users"></div>
-          </div>
           <p class="err" id="profile-modal-msg" role="alert"></p>
           <div class="row-form"><button type="submit">Create project</button><button type="button" class="secondary" id="profile-cancel">Cancel</button></div>
-        </form>
-      </dialog>
-      <dialog id="access-dialog">
-        <form id="access-modal-form">
-          <h2>Users with access</h2>
-          <p class="muted small" id="access-modal-sub"></p>
-          <div id="access-modal-users"></div>
-          <p class="err" id="access-modal-msg" role="alert"></p>
-          <div class="row-form ui-dialog-actions">
-            <button type="button" class="secondary" id="access-cancel">Cancel</button>
-            <button type="submit" id="access-save">Save access</button>
-          </div>
         </form>
       </dialog>
       <dialog id="key-dialog">
@@ -377,9 +392,40 @@
       <div id="samples" class="thumbs"></div>
     </section>
 
+    <!-- shared by both access pages, so it sits outside them: a hidden page would hide its dialog -->
+    <dialog id="access-dialog">
+      <form id="access-modal-form">
+        <h2>Users with access</h2>
+        <p class="muted small" id="access-modal-sub"></p>
+        <div id="access-modal-users"></div>
+        <p class="err" id="access-modal-msg" role="alert"></p>
+        <div class="row-form ui-dialog-actions">
+          <button type="button" class="secondary" id="access-cancel">Cancel</button>
+          <button type="submit" id="access-save">Save access</button>
+        </div>
+      </form>
+    </dialog>
+
+    <section id="tab-project-access" class="tab">
+      <div class="page-head"><div><h1>ID verification</h1><p>Which users may use each project.</p></div></div>
+      <div id="project-access-body"></div>
+    </section>
+
+    <section id="tab-selfie-access" class="tab">
+      <div class="page-head"><div><h1>Selfie</h1><p>Which users get the selfie module.</p></div></div>
+      <div id="selfie-access-body"></div>
+    </section>
+
     <!-- SETTINGS: what used to be edited in .env -->
     <section id="tab-settings" class="tab">
       <div class="page-head"><div><h1>Settings</h1><p>Saved values are stored in the database and apply to the next check.</p></div></div>
+      <div class="set-jump">
+        <button type="button" class="secondary" data-setcat="cat-general">General</button>
+        <button type="button" class="secondary" data-setcat="cat-id">ID check</button>
+        <button type="button" class="secondary" data-setcat="cat-selfie">Selfie</button>
+        <button type="button" class="secondary" data-setcat="cat-system">System</button>
+      </div>
+      <h2 class="set-cat" id="cat-general">General</h2>
       <section class="card set-card" id="appearance-card">
         <div class="set-head">
           <div><h2>Appearance</h2><p class="muted">Display preferences saved on this browser.</p></div>
@@ -409,7 +455,7 @@
         <div id="danger-summary" class="muted"></div>
         <label class="check"><input type="checkbox" id="danger-config" /> Also reset my rules, confidence bars and settings to the defaults</label>
         <div class="row-form">
-          <label>Type <b>DELETE ALL DATA</b> to confirm <input id="danger-confirm" autocomplete="off" placeholder="DELETE ALL DATA" /></label>
+          <label><span>Type <b>DELETE ALL DATA</b> to confirm</span> <input id="danger-confirm" autocomplete="off" placeholder="DELETE ALL DATA" /></label>
           <button type="button" class="danger" id="danger-go" disabled>Delete all data</button>
           <span id="danger-msg" class="muted"></span>
         </div>
@@ -484,7 +530,7 @@
           <label>Email <input name="username" required autocomplete="off" placeholder="user@example.com" /></label>
           <label>Full name <input name="full_name" autocomplete="off" /></label>
           <label>Password (empty = make one for me) <input type="password" name="password" minlength="8" autocomplete="new-password" /></label>
-          <label>Plan <select name="plan_id" id="user-plan"><option value="">No limits</option></select></label>
+          <label data-limits>Plan <select name="plan_id" id="user-plan"><option value="">No limits</option></select></label>
           <label class="check"><input type="checkbox" name="must_change_password" checked /> Ask them to change the password at first sign-in</label>
           <label>Role <select name="role"><option value="user">User</option><option value="superadmin">Superadmin</option></select></label>
           <p class="err" id="user-new-msg" role="alert"></p>
