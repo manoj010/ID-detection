@@ -34,6 +34,7 @@ class Principal:
     someone signed in. Neither is the admin (the main API_KEY, or nothing when login is switched off)."""
     profile: Profile | None = None
     user: User | None = None
+    key_user_id: str | None = None
 
     @property
     def is_admin(self) -> bool:
@@ -56,30 +57,25 @@ def can_see(db: Session, principal: Principal, profile_id: str | None) -> bool:
     return ids is None or profile_id in ids
 
 
-ROLES = ("viewer", "reviewer", "owner")  # each can do what the ones before it can
+ROLES = ("viewer", "reviewer", "owner")  # kept for future multi-tenant roles; currently access = full project access
 
 
 def role_in(db: Session, principal: Principal, profile_id: str | None) -> str:
-    """A signed-in user's role in a project. The superadmin and keys are not limited by roles."""
-    if principal.is_admin or principal.profile is not None:
-        return "owner"
-    row = db.get(ProfileAccess, (profile_id, principal.user.id)) if profile_id else None
-    if row is not None:
-        return row.role
-    owner = db.scalar(select(Profile.owner_id).where(Profile.id == profile_id))
-    return "owner" if owner == principal.user.id else "viewer"
+    """Anyone granted access to a project by the superadmin currently gets full project access."""
+    return "owner" if can_see(db, principal, profile_id) else "viewer"
 
 
 def need_role(db: Session, principal: Principal, profile_id: str | None, role: str) -> None:
-    if ROLES.index(role_in(db, principal, profile_id)) < ROLES.index(role):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role in this project does not allow this. It needs {role} access.")
+    if not can_see(db, principal, profile_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You do not have access to this project.")
 
 
 def require_key(request: Request, x_api_key: str | None = Header(default=None), idv_session: str | None = Cookie(default=None),
                 db: Session = Depends(get_db)) -> Principal:
-    profile = profiles.resolve_key(db, x_api_key)  # a profile's key always means that profile
-    if profile is not None:
-        return Principal(profile)
+    resolved = profiles.resolve_key(db, x_api_key)  # a profile's key always means that profile
+    if resolved is not None:
+        profile, key_user_id = resolved
+        return Principal(profile, key_user_id=key_user_id)
     s = get_settings()
     if x_api_key and s.api_key and hmac.compare_digest(x_api_key, s.api_key):
         return Principal()

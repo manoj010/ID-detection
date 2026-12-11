@@ -107,15 +107,11 @@ def access_roles(db: Session, profile: Profile) -> dict[str, str]:
 
 
 def set_access(db: Session, profile: Profile, refs: list[str] | None, roles: dict[str, str] | None = None) -> list[str]:
-    """Replace who has access to `profile`. Returns the assigned usernames."""
+    """Replace who has access to `profile`. Every assigned user gets full project access. Returns the assigned usernames."""
     users = resolve_users(db, refs)
-    bad = set((roles or {}).values()) - {"owner", "reviewer", "viewer"}
-    if bad:
-        raise ValueError("A role is owner, reviewer or viewer.")
-    had = dict(db.execute(select(ProfileAccess.user_id, ProfileAccess.role).where(ProfileAccess.profile_id == profile.id)).all())
     db.execute(delete(ProfileAccess).where(ProfileAccess.profile_id == profile.id))
     for u in users:
-        db.add(ProfileAccess(profile_id=profile.id, user_id=u.id, role=(roles or {}).get(u.username) or had.get(u.id) or "owner"))
+        db.add(ProfileAccess(profile_id=profile.id, user_id=u.id, role="owner"))
     profile.owner_id = users[0].id if users else None
     return [u.username for u in users]
 
@@ -211,25 +207,42 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def create_key(db: Session, profile: Profile, label: str | None) -> tuple[ProfileKey, str]:
+def create_key(db: Session, profile: Profile, label: str | None, user: User | None = None) -> tuple[ProfileKey, str]:
     plain = "idv_" + secrets.token_urlsafe(30)
-    row = ProfileKey(profile_id=profile.id, key_hash=_hash(plain), prefix=plain[:8], label=(label or "").strip()[:191] or None)
+    row = ProfileKey(
+        profile_id=profile.id,
+        user_id=user.id if user else None,
+        created_by=user.username if user else None,
+        key_hash=_hash(plain),
+        prefix=plain[:8],
+        label=(label or "").strip()[:191] or None,
+    )
     db.add(row)
     db.commit()
     return row, plain
 
 
-def resolve_key(db: Session, plain: str | None) -> Profile | None:
-    """The profile a key belongs to, or None."""
+def resolve_key(db: Session, plain: str | None) -> tuple[Profile, str | None] | None:
+    """(profile, key_owner_user_id) for an active key, or None. Keys of users whose project access was revoked are rejected."""
     if not plain or not plain.startswith("idv_"):
         return None
     row = db.scalars(select(ProfileKey).where(ProfileKey.key_hash == _hash(plain))).first()
     if row is None:
         return None
+    profile = db.get(Profile, row.profile_id)
+    if profile is None:
+        return None
+    if row.user_id:
+        owner = db.get(User, row.user_id)
+        if owner is None:
+            return None
+        if owner.role != "superadmin" and profile.owner_id != owner.id:
+            if db.get(ProfileAccess, (profile.id, owner.id)) is None:
+                return None
     if row.last_used_at is None or utcnow() - row.last_used_at > timedelta(minutes=1):
         row.last_used_at = utcnow()
         db.commit()
-    return db.get(Profile, row.profile_id)
+    return profile, row.user_id
 
 
 def any_keys(db: Session) -> bool:

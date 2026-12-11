@@ -128,7 +128,7 @@ def ui_page():
 # Each page of the UI has its own address; app.js reads it and shows that page (so refresh and links work)
 for name in ("check", "review", "customers", "rules", "profiles", "templates", "training", "models", "settings", "users", "account", "plans", "activity", "dashboard", "results", "reports", "register"):
     app.get(f"/{name}", include_in_schema=False)(ui_page)
-for name in ("review", "customers", "projects"):  # one check, one customer, one project's pages
+for name in ("review", "customers", "projects", "profiles", "templates"):  # one check, customer, project, or template page
     app.get(f"/{name}/{{rest:path}}", include_in_schema=False)(ui_page)
 
 

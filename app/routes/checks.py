@@ -87,8 +87,9 @@ def _public_url(url: str) -> bool:
 
 
 def _stranger(db: Session, principal: Principal, prof: Profile) -> bool:
-    """The caller, or the owner of the project their key belongs to, signed up on their own."""
-    owner = db.get(User, prof.owner_id) if prof.owner_id else None
+    """The caller, or the owner of the key/project, signed up on their own."""
+    uid = principal.key_user_id or prof.owner_id
+    owner = db.get(User, uid) if uid else None
     return signup.is_signed_up(principal.user) or signup.is_signed_up(owner)
 
 
@@ -106,7 +107,8 @@ def create_check(
 ):
     prof = _profile_for(db, principal, profile)
     need_role(db, principal, prof.id, "reviewer")
-    with usage.metered(db, prof, _source(principal), 1, status=202 if mode == "async" else 201, actor=principal.user):
+    with usage.metered(db, prof, _source(principal), 1, status=202 if mode == "async" else 201,
+                       actor=principal.user, key_user_id=principal.key_user_id):
         _accepts(db, prof, [doc_type])
         content = read_upload(image)
         callback_url = (callback_url or "").strip() or None
@@ -149,7 +151,8 @@ def create_batch(
     need_role(db, principal, prof.id, "reviewer")
     ref = (external_ref or "").strip()[:191] or f"person-{uuid.uuid4().hex[:8]}"
     created = []
-    with usage.metered(db, prof, _source(principal), len(images), status=202, actor=principal.user):
+    with usage.metered(db, prof, _source(principal), len(images), status=202,
+                       actor=principal.user, key_user_id=principal.key_user_id):
         _accepts(db, prof, types)
         items = [(read_upload(img), t) for img, t in zip(images, types)]
         items.sort(key=lambda it: it[1] in faces_svc.PHOTO_ONLY_TYPES)  # stable: photos last
@@ -260,7 +263,8 @@ def rerun_check(check_id: str, body: RerunIn, db: Session = Depends(get_db), pri
     if allowed and svc.normalize_doc_type(body.doc_type) not in allowed:
         raise HTTPException(422, f"Profile '{check.profile_slug}' accepts only: {', '.join(allowed)}. Choose one.")
     api = (db.get(Profile, check.profile_id) if check.profile_id else None) or profiles_svc.default_profile(db)
-    with usage.metered(db, api, _source(principal), 1, status=202):  # it runs the engines again
+    with usage.metered(db, api, _source(principal), 1, status=202,
+                       actor=principal.user, key_user_id=principal.key_user_id):  # it runs the engines again
         check.doc_type_hint = svc.normalize_doc_type(body.doc_type)
         check.status, check.verdict, check.flagged = "processing", "processing", False
         check.flag_reasons, check.notes = [], []

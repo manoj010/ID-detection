@@ -174,6 +174,16 @@ def doc_type_result(used, source, type_info, docuguard, fields, photo_only) -> d
 PROGRESS: dict[str, dict] = {}
 
 
+def _pct_box(bbox, width: int | None, height: int | None) -> list[float] | None:
+    if not (bbox and width and height):
+        return None
+    x1, y1, x2, y2 = bbox
+    left, top = max(0, x1), max(0, y1)
+    return [round(100 * left / width, 2), round(100 * top / height, 2),
+            round(100 * (min(width, x2) - left) / width, 2),
+            round(100 * (min(height, y2) - top) / height, 2)]
+
+
 def step_result(name: str, out, ms: int, check: Check) -> dict:
     """What one finished step found, small enough to show while the others are still running."""
     result: dict = {"step": name, "ms": ms}
@@ -183,14 +193,19 @@ def step_result(name: str, out, ms: int, check: Check) -> dict:
             result["fields"] = {k: v for k, v in ((out or {}).get("fields") or {}).items() if v}
     elif name == "face":
         face = out[0] if out else {}
+        photo = face.get("photo") or {}
+        ghost = face.get("ghost") or {}
         result["status"] = face.get("status", "unavailable")
-        bbox = (face.get("photo") or {}).get("bbox")
-        if bbox and check.width and check.height:
-            x1, y1, x2, y2 = bbox
-            left, top = max(0, x1), max(0, y1)
-            result["box"] = [round(100 * left / check.width, 2), round(100 * top / check.height, 2),
-                             round(100 * (min(check.width, x2) - left) / check.width, 2),
-                             round(100 * (min(check.height, y2) - top) / check.height, 2)]
+        result["faces_found"] = face.get("faces_found", 0)
+        if photo.get("score") is not None:
+            result["score"] = photo["score"]
+        box = _pct_box(photo.get("bbox"), check.width, check.height)
+        if box:
+            result["box"] = box
+        ghost_box = _pct_box(ghost.get("bbox"), check.width, check.height)
+        if ghost_box:
+            result["ghost_box"] = ghost_box
+            result["ghost_match"] = ghost.get("match")
     return result
 
 

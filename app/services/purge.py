@@ -90,7 +90,7 @@ def delete_user(db: Session, user: User) -> dict:
         if profile.owner_id == user.id:
             profile.owner_id = heir.user_id
     db.execute(update(Profile).where(Profile.owner_id == user.id).values(owner_id=None))
-    for model in (ProfileAccess, UserSession, EmailToken):
+    for model in (ProfileAccess, ProfileKey, UserSession, EmailToken):
         db.execute(delete(model).where(model.user_id == user.id))
     db.delete(user)
     db.commit()

@@ -68,12 +68,17 @@ def _refusal(db: Session, owner: User, units: int) -> tuple[int, str] | None:
 
 
 @contextmanager
-def metered(db: Session, profile: Profile, source: str, units: int, status: int = 201, actor: User | None = None):
-    """Reserve the units against the acting user's or owner's allowance and log the call. A call that is
+def metered(db: Session, profile: Profile, source: str, units: int, status: int = 201,
+            actor: User | None = None, key_user_id: str | None = None):
+    """Reserve the units against the acting user's (or key owner's) allowance and log the call. A call that is
     refused, here or inside the block, is logged with the reason and costs nothing."""
     with _lock:
         if actor is not None and actor.role != "superadmin":
             owner = actor
+        elif key_user_id is not None:
+            owner = db.get(User, key_user_id)
+            if owner is not None and owner.role == "superadmin":
+                owner = None
         else:
             owner = db.get(User, profile.owner_id) if profile.owner_id else None
         refused = _refusal(db, owner, units) if owner else None

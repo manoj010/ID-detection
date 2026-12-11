@@ -233,12 +233,14 @@ class Template(Base):
 
 
 class ProfileKey(Base):
-    """An API key that belongs to one profile. Only its hash is kept; the key is shown once."""
+    """An API key that belongs to one profile and the user who created it. Only its hash is kept; the key is shown once."""
 
     __tablename__ = "profile_keys"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(String(32), ForeignKey("profiles.id"), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    created_by: Mapped[str | None] = mapped_column(String(191))
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     prefix: Mapped[str] = mapped_column(String(12))
     label: Mapped[str | None] = mapped_column(String(191))

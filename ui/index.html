@@ -111,7 +111,6 @@
         <button type="button" data-tab="customers"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M17 14.5c2.4.6 4 2.8 4 5.500"/></svg><span>Customers</span></button>
       </div>
       <div data-group="setup" data-title="Setup" hidden>
-        <button type="button" data-tab="rules" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Rules</span></button>
         <button type="button" data-tab="profiles"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span id="nav-profiles-label">Projects</span></button>
         <button type="button" data-tab="templates" data-admin><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg><span>Templates</span></button>
       </div>
@@ -207,6 +206,12 @@
       </form>
       <div id="check-rules"></div>
       <div id="check-result"></div>
+      <dialog id="scan-dialog" class="detail-dialog" aria-label="Checking">
+        <div class="scan-bar">
+          <button type="button" id="scan-again" class="when-done">Check another</button>
+          <button type="button" class="secondary detail-close"><span class="when-running">✕ Hide</span><span class="when-done">✕ Close</span></button>
+        </div>
+      </dialog>
     </section>
 
     <!-- REVIEW -->
@@ -245,46 +250,27 @@
       </dialog>
     </section>
 
-    <!-- RULES: what DocShield is told, and tests on the fields it reads -->
-    <section id="tab-rules" class="tab">
-      <div class="page-head"><div><h1>Rules</h1><p>Instructions are given to the AI reader, which follows them loosely. Field tests run in code, so a failed test reliably flags the check.</p></div></div>
-      <div class="card">
-        <h2>Confidence needed to trust a "real" answer</h2>
-        <p class="muted">If an engine says real but is less sure than this percentage, the check is not called likely real: it goes to staff review.</p>
-        <div id="confidence-list"></div>
-      </div>
-      <div class="row-form"><button type="button" id="rule-new">+ Add a rule</button> <button type="button" class="secondary" id="rules-reset">Restore default rules</button><span id="rules-reset-msg" class="muted"></span></div>
-      <div id="rules-list"></div>
-      <div class="grid2">
-        <div class="card">
-          <h2>Try the field tests</h2>
-          <p class="muted">Type values as they would be read from the document (JSON). Nothing is saved.</p>
-          <textarea id="try-fields" rows="5">{"full_name_en": "Prabin Bhattarai", "other_numbers": ["01-000000000 (0000000000)"]}</textarea>
-          <div class="row-form"><label>Document <select id="try-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="try-run">Run</button></div>
-          <div id="try-out"></div>
-        </div>
-        <div class="card">
-          <h2>What the AI reader is asked</h2>
-          <div class="row-form"><label>Document <select id="preview-doc-type" class="doc-types"><option value="">Any</option></select></label><button type="button" id="preview-run" class="secondary">Show</button></div>
-          <pre id="preview-out" class="qr-text"></pre>
-        </div>
-      </div>
-    </section>
-
     <!-- PROFILES: one set of settings per use case (kyc, insurance...) -->
     <section id="tab-templates" class="tab">
-      <div class="page-head"><div><h1>Templates</h1><p>Starting points users pick when they create a project. Each project gets its own copy, so a change here only affects projects made afterwards.</p></div></div>
-      <form id="template-new" class="card row-form">
-        <label>Name <input name="name" required placeholder="Banking" /></label>
-        <label>Short id (slug) <input name="slug" placeholder="banking (from the name if empty)" /></label>
-        <label>Start from <select name="preset" id="template-preset"><option value="">Nothing (the defaults)</option></select></label>
-        <button type="submit">Create template</button>
-        <span id="template-new-msg" class="muted"></span>
-      </form>
-      <div class="split">
-        <ul id="template-list" class="list"></ul>
-        <div id="template-detail"><p class="muted">Pick a template on the left.</p></div>
+      <div class="page-head"><div><h1>Templates</h1><p>Starting points used when creating a project. Each project gets its own copy, so a change here only affects projects made afterwards.</p></div>
+        <button type="button" id="template-add">+ Create template</button></div>
+      <div id="templates-list-view">
+        <div class="card filter-bar">
+          <label class="grow">Search <input id="template-q" placeholder="Name, slug, or overrides…" /></label>
+        </div>
+        <div id="templates-table"></div>
       </div>
+      <div id="template-detail"></div>
+      <dialog id="template-dialog">
+        <form id="template-modal-new">
+          <h2>Create template</h2>
+          <label>Name <input name="name" required placeholder="Banking" /></label>
+          <label>Short id (slug) <input name="slug" placeholder="banking (from the name if empty)" /></label>
+          <label>Start from <select name="preset" id="template-preset"><option value="">Nothing (the defaults)</option></select></label>
+          <p class="err" id="template-modal-msg" role="alert"></p>
+          <div class="row-form ui-dialog-actions"><button type="button" class="secondary" id="template-cancel">Cancel</button><button type="submit">Create template</button></div>
+        </form>
+      </dialog>
     </section>
 
     <section id="tab-profiles" class="tab">
@@ -314,12 +300,43 @@
           <label>Name <input name="name" required placeholder="KYC" /></label>
           <label>Short id (slug) <input name="slug" placeholder="kyc (from the name if empty)" /></label>
           <label>Start from <select name="preset" id="profile-modal-preset"><option value="">Nothing (the defaults)</option></select></label>
-          <div style="margin-bottom:12px">
-            <span class="muted small" style="display:block;margin-bottom:6px">Give access to</span>
-            <div id="profile-modal-users" class="row-form" style="gap:8px 14px"></div>
+          <div class="modal-access">
+            <span class="muted small modal-access-label">Give access to</span>
+            <div id="profile-modal-users"></div>
           </div>
           <p class="err" id="profile-modal-msg" role="alert"></p>
           <div class="row-form"><button type="submit">Create project</button><button type="button" class="secondary" id="profile-cancel">Cancel</button></div>
+        </form>
+      </dialog>
+      <dialog id="access-dialog">
+        <form id="access-modal-form">
+          <h2>Users with access</h2>
+          <p class="muted small" id="access-modal-sub"></p>
+          <div id="access-modal-users"></div>
+          <p class="err" id="access-modal-msg" role="alert"></p>
+          <div class="row-form ui-dialog-actions">
+            <button type="button" class="secondary" id="access-cancel">Cancel</button>
+            <button type="submit" id="access-save">Save access</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="key-dialog">
+        <form id="key-modal-form">
+          <h2>New API key</h2>
+          <div class="key-box">
+            <b>Copy this key now. It is not shown again.</b>
+            <div class="key-row">
+              <code id="key-modal-secret"></code>
+              <button type="button" id="key-modal-copy">Copy</button>
+            </div>
+          </div>
+          <label class="key-modal-label">Label (optional)
+            <input id="key-modal-label" placeholder="e.g. production" autocomplete="off" />
+          </label>
+          <p class="err" id="key-modal-msg" role="alert"></p>
+          <div class="row-form ui-dialog-actions">
+            <button type="submit" id="key-modal-done">Done</button>
+          </div>
         </form>
       </dialog>
     </section>

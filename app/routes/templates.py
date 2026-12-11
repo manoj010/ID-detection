@@ -9,6 +9,7 @@ from app.db import get_db
 from app.models import Profile, Template
 from app.routes.profiles import ProfileIn, ProfilePatch
 from app.services import audit, profiles as svc
+from app.services.checks import iso
 
 router = APIRouter(prefix="/v1/templates", tags=["templates"])
 
@@ -35,7 +36,8 @@ def _clean(db: Session, overrides: dict | None) -> dict:
 @router.get("")
 def list_templates(db: Session = Depends(get_db)):
     rows = db.scalars(select(Template).order_by(Template.name)).all()
-    return {"items": [{"slug": t.slug, "name": t.name, "changed": sorted(t.overrides or {})} for t in rows]}
+    return {"items": [{"slug": t.slug, "name": t.name, "changed": sorted(t.overrides or {}),
+                       "updated_at": iso(t.updated_at)} for t in rows]}
 
 
 @router.post("", status_code=201)

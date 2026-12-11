@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.auth import COOKIE, Principal, admin_only, require_key
 from app.config import get_settings
 from app.db import get_db
-from app.models import Plan, Profile, User
+from app.models import Plan, Profile, ProfileAccess, User
 from app.services import audit, mail, purge, signup, usage
 from app.services import users as svc
 from app.services.checks import iso
@@ -297,8 +297,14 @@ def delete_user(user_id: str, with_data: bool = False, db: Session = Depends(get
     """with_data also deletes the projects only this user is in, with their checks and images. It cannot be undone."""
     # deleting your own account is refused, so a superadmin always remains
     user = _other(db, user_id, principal)
-    if not with_data and db.scalar(select(Profile.id).where(Profile.owner_id == user.id).limit(1)):
-        raise HTTPException(409, "This user still has projects. Delete or unassign those first, or send with_data=true.")
+    if not with_data:
+        mine_ids = set(db.scalars(select(ProfileAccess.profile_id).where(ProfileAccess.user_id == user.id)).all())
+        mine_ids |= set(db.scalars(select(Profile.id).where(Profile.owner_id == user.id, Profile.is_default.is_(False))).all())
+        for pid in mine_ids:
+            other = db.scalar(select(ProfileAccess.user_id).where(ProfileAccess.profile_id == pid,
+                                                                 ProfileAccess.user_id != user.id).limit(1))
+            if not other:
+                raise HTTPException(409, "This user still has projects. Delete or unassign those first, or send with_data=true.")
     name = user.username
     try:
         removed = purge.delete_user(db, user)

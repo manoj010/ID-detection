@@ -66,7 +66,10 @@ def _get(db: Session, slug: str, principal: Principal) -> Profile:
 @router.get("")
 def list_profiles(db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
     since = usage.month_start()
-    keys = dict(db.execute(select(ProfileKey.profile_id, func.count()).group_by(ProfileKey.profile_id)).all())
+    key_q = select(ProfileKey.profile_id, func.count())
+    if not principal.is_admin and principal.user is not None:
+        key_q = key_q.where(ProfileKey.user_id == principal.user.id)
+    keys = dict(db.execute(key_q.group_by(ProfileKey.profile_id)).all())
     checks = dict(db.execute(select(Check.profile_id, func.count()).group_by(Check.profile_id)).all())
     month_checks = dict(db.execute(
         select(ApiRequest.profile_id, func.coalesce(func.sum(ApiRequest.units), 0))
@@ -92,23 +95,26 @@ def list_profiles(db: Session = Depends(get_db), principal: Principal = Depends(
         q = q.where(Profile.id.in_(mine))
     rows = db.scalars(q).all()
     users_by_id = dict(db.execute(select(User.id, User.username)).all()) if principal.is_admin else {}
-    access_by_profile: dict[str, list[str]] = {}
+    access_by_profile: dict[str, dict[str, str]] = {}
     if principal.is_admin:
-        for pid, uid in db.execute(select(ProfileAccess.profile_id, ProfileAccess.user_id)).all():
+        for pid, uid, role in db.execute(select(ProfileAccess.profile_id, ProfileAccess.user_id, ProfileAccess.role)).all():
             if uid in users_by_id:
-                access_by_profile.setdefault(pid, []).append(users_by_id[uid])
+                access_by_profile.setdefault(pid, {})[users_by_id[uid]] = role
 
     def _last_used(profile_id: str):
         times = [t for t in (last_key.get(profile_id), last_req.get(profile_id), last_check.get(profile_id)) if t]
         return iso(max(times)) if times else None
 
-    def _access_list(p: Profile) -> list[str]:
+    def _access_roles(p: Profile) -> dict[str, str]:
         if not principal.is_admin:
-            return []
-        names = set(access_by_profile.get(p.id, []))
+            return {}
+        roles = dict(access_by_profile.get(p.id, {}))
         if p.owner_id and p.owner_id in users_by_id:
-            names.add(users_by_id[p.owner_id])
-        return sorted(names)
+            roles.setdefault(users_by_id[p.owner_id], "owner")
+        return roles
+
+    def _access_list(p: Profile) -> list[str]:
+        return sorted(_access_roles(p))
 
     return {"items": [{
         "slug": p.slug,
@@ -118,6 +124,7 @@ def list_profiles(db: Session = Depends(get_db), principal: Principal = Depends(
         "owner": users_by_id.get(p.owner_id),
         "role": role_in(db, principal, p.id),
         "access_users": _access_list(p),
+        "access_roles": _access_roles(p),
         "checks": checks.get(p.id, 0),
         "checks_this_month": int(month_checks.get(p.id, 0)),
         "last_used_at": _last_used(p.id),
@@ -269,9 +276,12 @@ def delete_profile_rule(slug: str, rule_id: str, db: Session = Depends(get_db),
 @router.get("/{slug}/keys")
 def list_keys(slug: str, db: Session = Depends(get_db), principal: Principal = Depends(staff_only)):
     profile = _get(db, slug, principal)
-    rows = db.scalars(select(ProfileKey).where(ProfileKey.profile_id == profile.id).order_by(ProfileKey.created_at)).all()
-    return {"items": [{"id": k.id, "prefix": k.prefix, "label": k.label, "created_at": iso(k.created_at),
-                       "last_used_at": iso(k.last_used_at)} for k in rows]}
+    q = select(ProfileKey).where(ProfileKey.profile_id == profile.id)
+    if not principal.is_admin and principal.user is not None:
+        q = q.where(ProfileKey.user_id == principal.user.id)
+    rows = db.scalars(q.order_by(ProfileKey.created_at)).all()
+    return {"items": [{"id": k.id, "prefix": k.prefix, "label": k.label, "created_by": k.created_by,
+                       "created_at": iso(k.created_at), "last_used_at": iso(k.last_used_at)} for k in rows]}
 
 
 @router.post("/{slug}/keys", status_code=201)
@@ -279,9 +289,9 @@ def create_key(slug: str, body: KeyIn, db: Session = Depends(get_db), principal:
     """The key is in this answer only: it cannot be shown again."""
     profile = _get(db, slug, principal)
     need_role(db, principal, profile.id, "owner")
-    row, plain = svc.create_key(db, profile, body.label)
+    row, plain = svc.create_key(db, profile, body.label, user=principal.user)
     audit.record(db, principal, "key created", profile.slug, {"prefix": row.prefix, "label": row.label})
-    return {"id": row.id, "key": plain, "prefix": row.prefix, "label": row.label,
+    return {"id": row.id, "key": plain, "prefix": row.prefix, "label": row.label, "created_by": row.created_by,
             "created_at": iso(row.created_at), "last_used_at": iso(row.last_used_at),
             "note": "Copy it now. Only its hash is stored."}
 
@@ -292,11 +302,11 @@ def update_key_label(slug: str, key_id: str, body: KeyIn, db: Session = Depends(
     profile = _get(db, slug, principal)
     need_role(db, principal, profile.id, "owner")
     row = db.get(ProfileKey, key_id)
-    if row is None or row.profile_id != profile.id:
+    if row is None or row.profile_id != profile.id or (not principal.is_admin and principal.user is not None and row.user_id != principal.user.id):
         raise HTTPException(404, "Key not found")
     row.label = (body.label or "").strip()[:191] or None
     db.commit()
-    return {"id": row.id, "prefix": row.prefix, "label": row.label,
+    return {"id": row.id, "prefix": row.prefix, "label": row.label, "created_by": row.created_by,
             "created_at": iso(row.created_at), "last_used_at": iso(row.last_used_at)}
 
 
@@ -305,7 +315,7 @@ def delete_key(slug: str, key_id: str, db: Session = Depends(get_db), principal:
     profile = _get(db, slug, principal)
     need_role(db, principal, profile.id, "owner")
     row = db.get(ProfileKey, key_id)
-    if row is None or row.profile_id != profile.id:
+    if row is None or row.profile_id != profile.id or (not principal.is_admin and principal.user is not None and row.user_id != principal.user.id):
         raise HTTPException(404, "Key not found")
     prefix = row.prefix
     db.delete(row)

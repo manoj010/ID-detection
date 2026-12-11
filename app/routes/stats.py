@@ -109,9 +109,12 @@ def summary(start: Optional[date] = None, end: Optional[date] = None, profile: O
     }
     if principal.user is not None and not principal.is_admin:
         u = db.get(User, principal.user.id)
+        shared_ids = visible_profiles(db, principal) or []
+        apis_count = (db.scalar(select(func.count()).select_from(Profile)
+                                .where(Profile.id.in_(shared_ids), Profile.is_default.is_(False)))
+                      if shared_ids else 0)
         out["usage"] = {"used": usage.used(db, u.id), "limit": u.monthly_checks, "plan": u.plan_name,
-                        "expires_at": iso(u.expires_at), "max_apis": u.max_apis,
-                        "apis": db.scalar(select(func.count()).select_from(Profile).where(Profile.owner_id == u.id))}
+                        "expires_at": iso(u.expires_at), "max_apis": u.max_apis, "apis": apis_count}
     return out
 
 

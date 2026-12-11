@@ -7,10 +7,16 @@ def test_home_page_is_the_ui(client):
     assert 'id="dark-mode-toggle"' in res.text
     assert 'id="account-dark-mode-toggle"' in res.text
     assert 'id="menu-theme-toggle"' in res.text
+    assert 'id="access-dialog"' in res.text
+    assert 'id="key-dialog"' in res.text
+    assert 'id="template-dialog"' in res.text
+    assert 'id="tab-rules"' not in res.text
     css = client.get("/styles.css")
     js = client.get("/app.js")
-    assert css.status_code == 200 and ':root[data-theme="dark"]' in css.text
-    assert js.status_code == 200 and "id-verify-theme" in js.text
+    scan = client.get("/scan.js")
+    assert css.status_code == 200 and ':root[data-theme="dark"]' in css.text and ".access-box" in css.text
+    assert js.status_code == 200 and "id-verify-theme" in js.text and "faceStepFromCheck" in js.text and "mountDefaultRules" in js.text
+    assert scan.status_code == 200 and "extract-face" in scan.text and "fly-face" in scan.text
 
 
 def test_api_and_old_ui_address_still_work(client):
@@ -21,7 +27,7 @@ def test_api_and_old_ui_address_still_work(client):
 
 
 def test_every_page_has_its_own_address(client):
-    for path in ("/check", "/review", "/review/abc", "/customers/KYC%2F1", "/settings", "/users", "/account"):
+    for path in ("/check", "/review", "/review/abc", "/customers/KYC%2F1", "/profiles", "/profiles/kyc", "/templates", "/templates/kyc", "/settings", "/users", "/account"):
         res = client.get(path)
         assert res.status_code == 200 and 'src="/app.js"' in res.text, path
     assert client.get("/nothing-here").status_code == 404

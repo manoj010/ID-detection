@@ -99,3 +99,23 @@ def test_delete_removes_face_crop(client, engines):
 
 def test_health_reports_face_engine(client, engines):
     assert client.get("/health").json()["face"]["loaded"] is True
+
+
+def test_face_progress_step_includes_boxes_and_score():
+    from app.models import Check
+    from app.services.checks import step_result
+
+    check = Check(id="chk-1", width=200, height=100)
+    face_out = {
+        "status": "found",
+        "faces_found": 2,
+        "photo": {"bbox": [100.0, 20.0, 150.0, 70.0], "score": 0.94, "width": 50},
+        "ghost": {"bbox": [20.0, 60.0, 40.0, 80.0], "score": 0.88, "width": 20, "similarity": 0.91, "match": True},
+    }
+    res = step_result("face", (face_out, b"emb", "faces/x.jpg"), 320, check)
+    assert res["status"] == "found"
+    assert res["faces_found"] == 2
+    assert res["score"] == 0.94
+    assert res["box"] == [50.0, 20.0, 25.0, 50.0]
+    assert res["ghost_box"] == [10.0, 60.0, 10.0, 20.0]
+    assert res["ghost_match"] is True
